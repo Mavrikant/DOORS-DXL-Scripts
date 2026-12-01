@@ -1,0 +1,219 @@
+// List the broken links of the current module
+/*
+  List the broken links of the current module
+
+  It checks the out-links and the in-links of every object in the current module, including the
+  soft-deleted objects, and reports:
+    - links from or to a soft-deleted object of this module
+    - out-links to a soft-deleted object, to an object that does not exist any more,
+      or to a module that is deleted or cannot be opened
+    - in-links from a soft-deleted object or from a deleted module
+  The linked modules are opened read-only and closed again at the end. Nothing is modified:
+  the links are only listed. DeleteOutlinksOnDeletedObjects.dxl can remove the out-links of the
+  deleted objects.
+  Author: M. Serdar Karaman
+*/
+
+//**********************************  History  ******************************
+// M. Serdar Karaman  2026-12-01  Initial version
+
+pragma runLim, 0 // disable timeout limit
+
+// The progress window is updated once in this many objects
+const int PROGRESS_STEP = 50
+
+Module m = current
+
+DB   progressDB     = null   // progress window, null in batch mode
+bool checkCancelled = false
+
+Skip openedMods = createString   // full name -> module, the modules opened by this script
+
+int linkCount   = 0   // links checked
+int brokenCount = 0   // links reported
+
+void reportLink(Object o, string msg)
+{
+  print identifier(o) ": " msg "\n"
+  brokenCount++
+}
+
+bool progressCheck(string msg)
+// DESCRIPTION : Shows msg in the progress window. Updating the window also keeps DOORS responsive.
+// RETURNS : true if the user has clicked Cancel
+{
+  if (null progressDB) return false
+  progressMessage(msg)
+  if (progressCancelled()) checkCancelled = true
+  return checkCancelled
+}
+
+bool openLinkedModule(ModName_ modRef)
+// DESCRIPTION : Opens the module read-only if it is not open. It is remembered so that it can be closed at the end.
+// RETURNS : true if the module is open afterwards
+{
+  if (open(modRef)) return true
+
+  string modName = fullName(modRef)
+  Module linkedMod = read(modName, false)
+  current = m
+  if (null linkedMod) return false
+
+  put(openedMods, modName, linkedMod)
+  return true
+}
+
+void checkOutLinks(Object o, bool srcDeleted)
+{
+  Link outLink
+  for outLink in o->"*" do
+  {
+    linkCount++
+    int tgtAbsno = targetAbsNo(outLink)
+
+    ModName_ tgtRef = target(outLink)
+    if (null tgtRef)
+    {
+      reportLink(o, "out-link to object #" tgtAbsno " of a module that does not exist")
+      continue
+    }
+
+    string tgtName = fullName(tgtRef)
+    if (isDeleted(tgtRef))
+    {
+      reportLink(o, "out-link to deleted module " tgtName)
+      continue
+    }
+
+    if (srcDeleted)
+    {
+      reportLink(o, "deleted object has an out-link to " tgtName " #" tgtAbsno)
+      continue
+    }
+
+    if (!openLinkedModule(tgtRef))
+    {
+      reportLink(o, "out-link to " tgtName ", which cannot be opened")
+      continue
+    }
+
+    Object tgtObj = target(outLink)
+    if (null tgtObj)
+    {
+      reportLink(o, "out-link to object #" tgtAbsno " of " tgtName ", which does not exist")
+    }
+    else if (isDeleted(tgtObj))
+    {
+      reportLink(o, "out-link to deleted object " identifier(tgtObj))
+    }
+  }
+}
+
+void checkInLinks(Object o, bool tgtDeleted)
+{
+  // The link references are returned even if the source module is not loaded
+  LinkRef inRef
+  for inRef in o<-"*" do
+  {
+    linkCount++
+    int srcAbsno = sourceAbsNo(inRef)
+
+    ModName_ srcRef = source(inRef)
+    if (null srcRef)
+    {
+      reportLink(o, "in-link from object #" srcAbsno " of a module that does not exist")
+      continue
+    }
+
+    string srcName = fullName(srcRef)
+    if (isDeleted(srcRef))
+    {
+      reportLink(o, "in-link from deleted module " srcName)
+      continue
+    }
+
+    if (tgtDeleted)
+    {
+      reportLink(o, "deleted object has an in-link from " srcName " #" srcAbsno)
+      continue
+    }
+
+    if (!openLinkedModule(srcRef))
+    {
+      reportLink(o, "in-link from " srcName ", which cannot be opened")
+    }
+  }
+
+  if (tgtDeleted) return
+
+  // The source objects can be read now that their modules are loaded
+  Link inLink
+  for inLink in o<-"*" do
+  {
+    Object srcObj = source(inLink)
+    if (null srcObj) continue
+    if (isDeleted(srcObj))
+    {
+      reportLink(o, "in-link from deleted object " identifier(srcObj))
+    }
+  }
+}
+
+///////// MAIN /////////
+if (null m)
+{
+  print "ERROR: this script must be run from a formal module\n"
+  halt
+}
+
+string moduleName = fullName(m)
+print "Broken links of " moduleName "\n"
+
+int objectCount = 0
+Object o
+for o in entire(m) do
+{
+  objectCount++
+}
+
+if (!isBatch())
+{
+  progressDB = create("Check broken links", styleFloating)
+  realize progressDB
+  hide progressDB
+  progressStart(progressDB, "Check broken links", "", objectCount)
+}
+
+int doneCount = 0
+for o in entire(m) do
+{
+  if (doneCount % PROGRESS_STEP == 0)
+  {
+    if (progressCheck(doneCount " of " objectCount " objects")) break
+    if (!null progressDB) progressStep(doneCount)
+  }
+  doneCount++
+
+  bool objDeleted = isDeleted(o)
+  checkOutLinks(o, objDeleted)
+  checkInLinks(o, objDeleted)
+}
+
+if (!null progressDB)
+{
+  progressStop()
+  destroy progressDB
+  progressDB = null
+}
+
+// Close the modules that were opened by this script
+Module linkedMod
+for linkedMod in openedMods do
+{
+  if (!isVisible(linkedMod)) close(linkedMod, false)
+}
+delete openedMods
+current = m
+
+if (checkCancelled) print "Check cancelled by the user\n"
+print "\n" brokenCount " broken links in " linkCount " links of " doneCount " objects\n"

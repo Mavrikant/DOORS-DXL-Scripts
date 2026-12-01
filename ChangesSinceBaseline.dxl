@@ -1,0 +1,274 @@
+// List and filter the objects changed since the last baseline
+/*
+  List and filter the objects changed since the last baseline
+
+  It compares the current version of the current module with its most recent baseline and reports
+  the objects that are new, changed, moved, deleted, restored or purged. The heading, the text and
+  every object attribute that is neither a system nor a DXL attribute are compared as plain text.
+  The list is printed, copied to the clipboard and the reported objects are filtered in the module.
+  Nothing is modified.
+  Author: M. Serdar Karaman
+*/
+
+//**********************************  History  ******************************
+// M. Serdar Karaman  2026-12-01  Initial version
+
+pragma runLim, 0 // disable timeout limit
+
+Module m = current
+Buffer reportBuf = create   // the printed lines, copied to the clipboard at the end
+
+int newCount      = 0
+int changedCount  = 0
+int deletedCount  = 0
+int restoredCount = 0
+int purgedCount   = 0
+
+void showMessage(string msg)
+{
+  DB dbMain = create(m, "Changes since baseline", styleCentered|styleFixed)
+  DBE dbeLabel = label(dbMain, msg "                       ")
+  realize(dbMain)
+  show(dbMain)
+  block(dbMain)
+  destroy(dbMain)
+}
+
+string getBaselineStr(Baseline bLine)
+{
+  if (bLine != null) return major (bLine) "" "." minor (bLine) ""
+  else               return "current"
+}
+
+void addLine(string s)
+// DESCRIPTION : Prints s and adds it to the report
+{
+  print s "\n"
+  reportBuf += s
+  reportBuf += "\n"
+}
+
+void addName(Buffer names, string s)
+// DESCRIPTION : Appends s to a comma separated list
+{
+  if (length(names) > 0) names += ", "
+  names += s
+}
+
+int parentAbsno(Object o)
+// RETURNS : the absolute number of the parent of o, 0 for a top level object
+{
+  Object p = parent(o)
+  if (null p) return 0
+  int a = p."Absolute Number"
+  return a
+}
+
+void collectAttrs(Module newMod, Module oldMod, Skip inBoth, Skip onlyNew)
+// DESCRIPTION : Collects the names of the object attributes to compare. inBoth gets the attributes that
+//               also exist in oldMod, onlyNew gets the attributes that were created after oldMod.
+{
+  AttrDef ad = null
+  for ad in newMod do
+  {
+    if (null ad) continue
+    bool isObjectAttr = ad.object
+    bool isSystemAttr = ad.system
+    if (!isObjectAttr) continue   // only interested in object attributes
+    if (isSystemAttr) continue    // exclude system attributes
+
+    // exclude DXL attributes
+    string adDxl = ad.dxl
+    if (adDxl "" != "") continue
+
+    // the heading and the text are compared separately
+    string adName = ad.name
+    if (adName == "Object Heading") continue
+    if (adName == "Object Text") continue
+
+    AttrDef oldAd = find(oldMod, adName)
+    if (null oldAd)
+    {
+      put(onlyNew, adName, adName)
+    }
+    else
+    {
+      put(inBoth, adName, adName)
+    }
+  }
+}
+
+string changedAttrs(Object oNew, Object oOld, Skip inBoth, Skip onlyNew)
+// RETURNS : a comma separated list of the differences between oNew and oOld, empty if there is none
+{
+  Buffer names = create
+  string v1
+  string v2
+
+  v1 = oNew."Object Heading" ""
+  v2 = oOld."Object Heading" ""
+  if (v1 != v2) addName(names, "Object Heading")
+
+  v1 = oNew."Object Text" ""
+  v2 = oOld."Object Text" ""
+  if (v1 != v2) addName(names, "Object Text")
+
+  string aName
+  for aName in inBoth do
+  {
+    v1 = oNew.aName ""
+    v2 = oOld.aName ""
+    if (v1 != v2) addName(names, aName)
+  }
+
+  // An attribute that did not exist in the baseline has changed if it has a value now
+  for aName in onlyNew do
+  {
+    v1 = oNew.aName ""
+    if (v1 != "") addName(names, aName)
+  }
+
+  if (parentAbsno(oNew) != parentAbsno(oOld)) addName(names, "moved")
+
+  string s = stringOf(names)
+  delete names
+  return s
+}
+
+void listChanges(Baseline lastBaseline)
+{
+  string baselineStr = getBaselineStr(lastBaseline)
+
+  Module oldMod = load(m, lastBaseline, false)
+  if (null oldMod)
+  {
+    showMessage("Baseline " baselineStr " cannot be loaded!")
+    return
+  }
+  current = m
+
+  Skip inBoth  = createString
+  Skip onlyNew = createString
+  collectAttrs(m, oldMod, inBoth, onlyNew)
+
+  // absolute number -> object in the baseline
+  Skip oldObjs = create
+  Object o
+  for o in entire(oldMod) do
+  {
+    int a = o."Absolute Number"
+    put(oldObjs, a, o)
+  }
+
+  string moduleName = fullName(m)
+  addLine("Changes of " moduleName " since baseline " baselineStr)
+
+  filtering off
+  for o in entire(m) do
+  {
+    int absno = o."Absolute Number"
+    bool deletedNow = isDeleted(o)
+    bool isReported = false
+    Object oOld = null
+
+    if (find(oldObjs, absno, oOld))
+    {
+      delete(oldObjs, absno)   // what is left at the end exists only in the baseline
+      bool deletedOld = isDeleted(oOld)
+
+      if (deletedNow && !deletedOld)
+      {
+        addLine("DELETED: " identifier(o))
+        deletedCount++
+        isReported = true
+      }
+      else if (!deletedNow && deletedOld)
+      {
+        addLine("RESTORED: " identifier(o))
+        restoredCount++
+        isReported = true
+      }
+      else if (!deletedNow)
+      {
+        string diffList = changedAttrs(o, oOld, inBoth, onlyNew)
+        if (diffList != "")
+        {
+          addLine("CHANGED: " identifier(o) " (" diffList ")")
+          changedCount++
+          isReported = true
+        }
+      }
+    }
+    else if (!deletedNow)   // an object created and deleted since the baseline is not reported
+    {
+      addLine("NEW: " identifier(o))
+      newCount++
+      isReported = true
+    }
+
+    if (isReported)
+    {
+      accept o
+    }
+    else
+    {
+      reject o
+    }
+  }
+
+  // The objects left in the list are not in the current version any more: they have been purged
+  Object oPurged
+  for oPurged in oldObjs do
+  {
+    if (isDeleted(oPurged)) continue
+    addLine("PURGED: " identifier(oPurged))
+    purgedCount++
+  }
+
+  int total = newCount + changedCount + deletedCount + restoredCount + purgedCount
+  if (total == 0)
+  {
+    addLine("No change")
+  }
+  else
+  {
+    addLine(newCount " new, " changedCount " changed, " deletedCount " deleted, " restoredCount " restored, " purgedCount " purged")
+    filtering on   // show only the reported objects
+  }
+  refresh m
+
+  copyToClipboard(stringOf(reportBuf))
+
+  delete oldObjs
+  delete inBoth
+  delete onlyNew
+
+  // A baseline that is displayed in a window belongs to the user and stays open
+  if (!isVisible(oldMod)) close(oldMod, false)
+  current = m
+}
+
+///////// MAIN /////////
+if (null m)
+{
+  print "ERROR: this script must be run from a formal module\n"
+  halt
+}
+
+if (isBaseline(m))
+{
+  showMessage("Run this script on the current version of the module!")
+}
+else
+{
+  Baseline lastBaseline = getMostRecentBaseline(m)
+  if (null lastBaseline)
+  {
+    showMessage("Module has no baseline!")
+  }
+  else
+  {
+    listChanges(lastBaseline)
+  }
+}
+delete reportBuf
