@@ -1,0 +1,311 @@
+// Export the traceability matrix of the current module to a CSV file
+/*
+  Export the traceability matrix of the current module to a CSV file
+
+  It follows the out-links of every requirement in the current module, then the out-links of the
+  linked objects, and so on. Every chain is written as one line to
+  %USERPROFILE%\Desktop\DoorsExport\TraceMatrix_<module name>.csv:
+    level 0 ID, level 0 text, level 1 ID, level 1 text, level 2 ID, level 2 text, ...
+  A requirement without any out-link is written as a line that has only level 0.
+  A requirement is an object whose "Req" attribute is neither "N" nor empty. If the module has no
+  "Req" attribute, every object that has a text is exported.
+  The linked modules are opened read-only and closed again at the end. Nothing is modified.
+  Author: M. Serdar Karaman
+*/
+
+//**********************************  History  ******************************
+// M. Serdar Karaman  2026-12-01  Initial version
+
+pragma runLim, 0 // disable timeout limit
+
+// Field separator of the CSV file. Excel expects the list separator of Windows: ";" for Turkish, "," for English
+const string CSV_SEP = ";"
+// The links are followed up to this many levels above the current module
+const int MAX_DEPTH = 4
+// Longer texts are cut to this many characters
+const int TEXT_MAX = 200
+// The progress window is updated once in this many objects
+const int PROGRESS_STEP = 20
+
+Module m = current
+
+// Built in two statements: DXL would parse getenv("USERPROFILE") "\\..." as getenv("USERPROFILE\\...")
+string exportRoot = getenv("USERPROFILE")
+exportRoot = exportRoot "\\Desktop\\DoorsExport"
+
+DB   progressDB      = null   // progress window, null in batch mode
+bool exportCancelled = false
+Stream csvFile
+
+Skip openedMods = createString   // full name -> module, the modules opened by this script
+Skip chainObjs  = createString   // the objects of the chain being followed, to stop at a link loop
+
+int reqCount  = 0   // requirements exported
+int lineCount = 0   // lines written
+
+void logError(string msg)
+// DESCRIPTION : Errors are printed instead of shown in a dialog box, so a batch run never waits for a click.
+{
+  print "ERROR: " msg "\n"
+}
+
+bool progressCheck(string msg)
+// DESCRIPTION : Shows msg in the progress window. Updating the window also keeps DOORS responsive.
+// RETURNS : true if the user has clicked Cancel
+{
+  if (null progressDB) return false
+  progressMessage(msg)
+  if (progressCancelled()) exportCancelled = true
+  return exportCancelled
+}
+
+bool dirExists(string dirPath)
+{
+  Stat st = create dirPath
+  if (null st) return false
+  bool isDir = directory st
+  delete st
+  return isDir
+}
+
+void createDir(string dirPath)
+// DESCRIPTION : mkdir halts the script when it fails, so its error is trapped and logged instead.
+{
+  noError()
+  mkdir(dirPath)
+  string err = lastError()
+  if (!null err) logError("Cannot create folder " dirPath ": " err)
+}
+
+bool makeDirs(string dirPath)
+// DESCRIPTION : Creates dirPath and its missing parent directories, from the top down.
+// RETURNS : true if dirPath exists afterwards
+{
+  if (null dirPath) return false
+  int i
+  for (i = 1; i < length(dirPath); i++)
+  {
+    // "C:\" is a drive, not a directory
+    if ((dirPath[i] == '\\') && (dirPath[i-1] != ':'))
+    {
+      string parentDir = dirPath[0:i-1]
+      if (!dirExists(parentDir)) createDir(parentDir)
+    }
+  }
+  if (!dirExists(dirPath)) createDir(dirPath)
+  return dirExists(dirPath)
+}
+
+void csvAdd(Buffer csvLine, string s)
+// DESCRIPTION : Appends s to csvLine as a quoted CSV field. Line breaks are replaced with a space.
+{
+  if (length(csvLine) > 0) csvLine += CSV_SEP
+  csvLine += '"'
+  int i
+  for (i = 0; i < length(s); i++)
+  {
+    char c = s[i]
+    if (c == '"')
+    {
+      csvLine += "\"\""
+    }
+    else if (c == '\n' || c == '\r')
+    {
+      csvLine += ' '
+    }
+    else
+    {
+      csvLine += c
+    }
+  }
+  csvLine += '"'
+}
+
+void csvWrite(string csvLine)
+{
+  csvFile << csvLine
+  csvFile << "\n"
+  lineCount++
+}
+
+string shortText(Object o)
+// RETURNS : the text of o, or its heading if it has no text, cut to TEXT_MAX characters
+{
+  string s = o."Object Text" ""
+  if (s == "") s = o."Object Heading" ""
+  if (length(s) > TEXT_MAX)
+  {
+    string shortened = s[0:TEXT_MAX-1]
+    s = shortened "..."
+  }
+  return s
+}
+
+string chainKey(Object o)
+// RETURNS : a string that identifies o in the whole database
+{
+  Module objMod = module(o)
+  string modName = fullName(objMod)
+  int absno = o."Absolute Number"
+  return modName "#" absno ""
+}
+
+bool openLinkedModule(ModName_ modRef)
+// DESCRIPTION : Opens the module read-only if it is not open. It is remembered so that it can be closed at the end.
+// RETURNS : true if the module is open afterwards
+{
+  if (open(modRef)) return true
+
+  string modName = fullName(modRef)
+  Module linkedMod = read(modName, false)
+  current = m
+  if (null linkedMod)
+  {
+    logError("Cannot open module " modName)
+    return false
+  }
+
+  put(openedMods, modName, linkedMod)
+  return true
+}
+
+void followLinks(Object o, string chainPrefix, int depth)
+// DESCRIPTION : Adds o to the chain in chainPrefix and follows its out-links. A line is written where a chain ends.
+{
+  Buffer csvLine = create
+  csvLine = chainPrefix
+  csvAdd(csvLine, identifier(o))
+  csvAdd(csvLine, shortText(o))
+  string chain = stringOf(csvLine)
+  delete csvLine
+
+  string objKey = chainKey(o)
+  string dummy
+  bool chainEnds = true
+
+  // An object that is already in the chain is not followed again, or a link loop would never end
+  if (depth < MAX_DEPTH && !find(chainObjs, objKey, dummy))
+  {
+    put(chainObjs, objKey, objKey)
+
+    Link outLink
+    for outLink in o->"*" do
+    {
+      ModName_ tgtRef = target(outLink)
+      if (null tgtRef) continue
+      if (isDeleted(tgtRef)) continue
+      if (!openLinkedModule(tgtRef)) continue
+
+      Object tgtObj = target(outLink)
+      if (null tgtObj) continue
+      if (isDeleted(tgtObj)) continue
+
+      chainEnds = false
+      followLinks(tgtObj, chain, depth + 1)
+    }
+
+    delete(chainObjs, objKey)
+  }
+
+  if (chainEnds) csvWrite(chain)
+}
+
+///////// MAIN /////////
+if (null m)
+{
+  print "ERROR: this script must be run from a formal module\n"
+  halt
+}
+
+if (!makeDirs(exportRoot))
+{
+  print "ERROR: the export folder " exportRoot " cannot be created\n"
+  halt
+}
+
+string moduleName = name(m)
+string csvPath = exportRoot "\\TraceMatrix_" moduleName ".csv"
+csvFile = write(csvPath, CP_UTF8)
+if (null csvFile)
+{
+  print "ERROR: cannot write " csvPath "\n"
+  halt
+}
+
+// Header line
+Buffer headerLine = create
+int lvl
+for (lvl = 0; lvl <= MAX_DEPTH; lvl++)
+{
+  csvAdd(headerLine, "Level " lvl " ID")
+  csvAdd(headerLine, "Level " lvl " text")
+}
+csvWrite(stringOf(headerLine))
+delete headerLine
+lineCount = 0   // the header is not counted
+
+AttrDef adReq = find(m, "Req")
+bool hasReq = !null adReq
+
+int objectCount = 0
+Object o
+for o in entire(m) do
+{
+  objectCount++
+}
+
+if (!isBatch())
+{
+  progressDB = create("Export trace matrix", styleFloating)
+  realize progressDB
+  hide progressDB
+  progressStart(progressDB, "Export trace matrix", "", objectCount)
+}
+
+int doneCount = 0
+for o in entire(m) do
+{
+  if (doneCount % PROGRESS_STEP == 0)
+  {
+    if (progressCheck(doneCount " of " objectCount " objects")) break
+    if (!null progressDB) progressStep(doneCount)
+  }
+  doneCount++
+
+  if (isDeleted(o)) continue
+
+  if (hasReq)
+  {
+    string req = o."Req" ""
+    if (req == "N" || req == "") continue
+  }
+  else
+  {
+    string objText = o."Object Text" ""
+    if (objText == "") continue
+  }
+
+  reqCount++
+  followLinks(o, "", 0)
+}
+
+if (!null progressDB)
+{
+  progressStop()
+  destroy progressDB
+  progressDB = null
+}
+close csvFile
+
+// Close the modules that were opened by this script
+Module linkedMod
+for linkedMod in openedMods do
+{
+  if (!isVisible(linkedMod)) close(linkedMod, false)
+}
+delete openedMods
+delete chainObjs
+current = m
+
+if (exportCancelled) print "Export cancelled by the user\n"
+print reqCount " requirements, " lineCount " lines written to " csvPath "\n"
