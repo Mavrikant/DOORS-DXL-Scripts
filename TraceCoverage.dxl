@@ -1,0 +1,206 @@
+// List requirements without up links or down links in the current folder
+/*
+  List requirements without up links or down links in the current folder
+
+  It scans every formal module in the current folder, its sub-folders and sub-projects.
+  A requirement is an object whose "Req" attribute is neither "N" nor empty.
+    NO UPLINK   : a requirement that is not derived (Req is not "D") and has no out-link
+    NO DOWNLINK : a requirement that has no in-link
+  Modules without a "Req" attribute are skipped. Nothing is modified.
+  Author: M. Serdar Karaman
+*/
+
+//**********************************  History  ******************************
+// M. Serdar Karaman  2026-12-01  Initial version
+
+pragma runLim, 0 // disable timeout limit
+
+DB   progressDB    = null   // progress window, null in batch mode
+bool scanCancelled = false
+
+int moduleCount  = 0   // formal modules found
+int scannedCount = 0   // modules that have a "Req" attribute
+int totalReqs    = 0
+int totalNeedUp  = 0   // requirements that are not derived
+int totalNoUp    = 0
+int totalNoDown  = 0
+
+void logError(string msg)
+// DESCRIPTION : Errors are printed instead of shown in a dialog box, so a batch run never waits for a click.
+{
+  print "ERROR: " msg "\n"
+}
+
+bool progressCheck(string msg)
+// DESCRIPTION : Shows msg in the progress window. Updating the window also keeps DOORS responsive.
+// RETURNS : true if the user has clicked Cancel
+{
+  if (null progressDB) return false
+  progressMessage(msg)
+  if (progressCancelled()) scanCancelled = true
+  return scanCancelled
+}
+
+string percentOf(int part, int whole)
+{
+  if (whole == 0) return "-"
+  int p = (part * 100) / whole
+  return p "%"
+}
+
+bool hasOutLink(Object o)
+{
+  bool found = false
+  Link l
+  for l in o->"*" do
+  {
+    found = true
+    break
+  }
+  return found
+}
+
+bool hasInLink(Object o)
+// DESCRIPTION : The source module references are used because they are returned even if the source module
+//               is not loaded. A Link loop would only see the in-links whose source module is open.
+{
+  bool found = false
+  ModName_ srcRef
+  for srcRef in o<-"*" do
+  {
+    found = true
+    break
+  }
+  return found
+}
+
+void scanModule(string modName)
+{
+  ModName_ modRef = module(modName)
+  bool wasOpen = open(modRef)
+
+  Module mod = read(modName, false)
+  if (null mod)
+  {
+    logError("Cannot open module " modName)
+    return
+  }
+
+  AttrDef ad = find(mod, "Req")
+  if (!null ad)
+  {
+    int reqs   = 0
+    int needUp = 0   // requirements that are not derived
+    int noUp   = 0
+    int noDown = 0
+
+    print "\n" modName "\n"
+
+    Object o
+    for o in entire(mod) do
+    {
+      if (isDeleted(o)) continue
+
+      string req = o."Req" ""
+      if (req == "N" || req == "") continue
+      reqs++
+
+      // A derived requirement has no upper requirement by definition
+      if (req != "D")
+      {
+        needUp++
+        if (!hasOutLink(o))
+        {
+          noUp++
+          print "  NO UPLINK: " identifier(o) "\n"
+        }
+      }
+
+      if (!hasInLink(o))
+      {
+        noDown++
+        print "  NO DOWNLINK: " identifier(o) "\n"
+      }
+    }
+
+    string upCoverage   = percentOf(needUp - noUp, needUp)
+    string downCoverage = percentOf(reqs - noDown, reqs)
+    print "  " reqs " requirements, uplink coverage " upCoverage ", downlink coverage " downCoverage "\n"
+
+    scannedCount++
+    totalReqs   += reqs
+    totalNeedUp += needUp
+    totalNoUp   += noUp
+    totalNoDown += noDown
+  }
+
+  // A module that was already open belongs to the user and stays open
+  if (!wasOpen) close(mod, false)
+}
+
+void collectModules(Folder f, Skip skpModules)
+// DESCRIPTION : Collects the formal modules below f, including those in sub-folders and sub-projects.
+{
+  if (null f) return
+
+  Item itm
+  for itm in f do
+  {
+    if (null itm) continue
+    if (isDeleted(itm)) continue
+
+    string itemType = type(itm)
+    if (itemType == "Folder" || itemType == "Project")
+    {
+      collectModules(folder(fullName(itm)), skpModules)
+    }
+    else if (itemType == "Formal")
+    {
+      put(skpModules, moduleCount, fullName(itm))
+      moduleCount++
+    }
+  }
+}
+
+
+/************************************
+  MAIN
+************************************/
+Skip skpModules = create    // index -> module name
+collectModules(current Folder, skpModules)
+print moduleCount " modules found\n"
+
+if (!isBatch())
+{
+  progressDB = create("Trace coverage", styleFloating)
+  realize progressDB
+  hide progressDB
+  progressStart(progressDB, "Trace coverage", "", moduleCount)
+}
+
+int doneCount = 0
+string modName
+for modName in skpModules do
+{
+  if (progressCheck(modName)) break
+  scanModule(modName)
+  doneCount++
+  if (!null progressDB) progressStep(doneCount)
+}
+
+if (!null progressDB)
+{
+  progressStop()
+  destroy progressDB
+  progressDB = null
+}
+delete skpModules
+
+if (scanCancelled) print "\nScan cancelled by the user\n"
+
+string totalUp   = percentOf(totalNeedUp - totalNoUp, totalNeedUp)
+string totalDown = percentOf(totalReqs - totalNoDown, totalReqs)
+print "\nTOTAL: " scannedCount " of " doneCount " scanned modules have a Req attribute\n"
+print "  " totalReqs " requirements\n"
+print "  " totalNoUp " without uplink (coverage " totalUp ")\n"
+print "  " totalNoDown " without downlink (coverage " totalDown ")\n"
