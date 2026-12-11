@@ -1,14 +1,17 @@
-// List the broken links of the current module
+// List the broken links of the current module, or of every module in the current folder
 /*
-  List the broken links of the current module
+  List the broken links of the current module, or of every module in the current folder
 
-  It checks the out-links and the in-links of every object in the current module, including the
-  soft-deleted objects, and reports:
-    - links from or to a soft-deleted object of this module
+  Run from a module window, it checks that module only. Run without a current module (from the
+  Database Explorer or in batch mode), it checks every formal module in the current folder, its
+  sub-folders and sub-projects.
+  It checks the out-links and the in-links of every object, including the soft-deleted objects,
+  and reports:
+    - links from or to a soft-deleted object of the checked module
     - out-links to a soft-deleted object, to an object that does not exist any more,
       or to a module that is deleted or cannot be opened
     - in-links from a soft-deleted object or from a deleted module
-  The linked modules are opened read-only and closed again at the end. Nothing is modified:
+  The modules are opened read-only and closed again by the script. Nothing is modified:
   the links are only listed. DeleteOutlinksOnDeletedObjects.dxl can remove the out-links of the
   deleted objects.
   Author: M. Serdar Karaman
@@ -17,21 +20,40 @@
 //**********************************  History  ******************************
 // M. Serdar Karaman  2026-12-01  Initial version
 // M. Serdar Karaman  2026-12-11  Concatenations that ended with a number are fixed.
+// M. Serdar Karaman  2026-12-11  Without a current module, every module in the current folder is checked.
 
 pragma runLim, 0 // disable timeout limit
 
 // The progress window is updated once in this many objects
 const int PROGRESS_STEP = 50
 
-Module m = current
+// In folder mode, the modules opened by the script are closed when there are more than this many
+const int MAX_OPENED_MODULES = 20
+
+Module startMod   = current   // null if the script is not run from a module window
+bool   folderMode = false     // true: check every module in the current folder
+if (null startMod) folderMode = true
 
 DB   progressDB     = null   // progress window, null in batch mode
 bool checkCancelled = false
 
-Skip openedMods = createString   // full name -> module, the modules opened by this script
+Skip openedMods  = createString   // full name -> module, the modules opened by this script
+int  openedCount = 0
 
-int linkCount   = 0   // links checked
-int brokenCount = 0   // links reported
+int moduleCount = 0   // formal modules found in the folder
+
+int linkCount   = 0   // links checked in the module that is being checked
+int brokenCount = 0   // links reported in the module that is being checked
+
+int totalObjects = 0
+int totalLinks   = 0
+int totalBroken  = 0
+
+void logError(string msg)
+// DESCRIPTION : Errors are printed instead of shown in a dialog box, so a batch run never waits for a click.
+{
+  print "ERROR: " msg "\n"
+}
 
 void reportLink(Object o, string msg)
 {
@@ -49,19 +71,46 @@ bool progressCheck(string msg)
   return checkCancelled
 }
 
+Module openModule(ModName_ modRef)
+// DESCRIPTION : Opens the module read-only. A module that was not open is remembered, so that it can be closed again.
+// RETURNS : the module, or null if it cannot be opened
+{
+  string modName = fullName(modRef)
+  bool wasOpen = open(modRef)
+
+  Module mod = read(modName, false)
+  if (!folderMode) current = startMod
+  if (null mod) return null
+
+  if (!wasOpen)
+  {
+    put(openedMods, modName, mod)
+    openedCount++
+  }
+  return mod
+}
+
 bool openLinkedModule(ModName_ modRef)
-// DESCRIPTION : Opens the module read-only if it is not open. It is remembered so that it can be closed at the end.
 // RETURNS : true if the module is open afterwards
 {
   if (open(modRef)) return true
 
-  string modName = fullName(modRef)
-  Module linkedMod = read(modName, false)
-  current = m
+  Module linkedMod = openModule(modRef)
   if (null linkedMod) return false
-
-  put(openedMods, modName, linkedMod)
   return true
+}
+
+void closeOpenedModules()
+// DESCRIPTION : Closes the modules that were opened by this script. A module that is displayed in a window stays open.
+{
+  Module openedMod
+  for openedMod in openedMods do
+  {
+    if (!isVisible(openedMod)) close(openedMod, false)
+  }
+  delete openedMods
+  openedMods = createString
+  openedCount = 0
 }
 
 void checkOutLinks(Object o, bool srcDeleted)
@@ -160,61 +209,160 @@ void checkInLinks(Object o, bool tgtDeleted)
   }
 }
 
-///////// MAIN /////////
-if (null m)
+int countObjects(Module mod)
 {
-  print "ERROR: this script must be run from a formal module\n"
-  halt
+  int objectCount = 0
+  Object o
+  for o in entire(mod) do
+  {
+    objectCount++
+  }
+  return objectCount
 }
 
-string moduleName = fullName(m)
-print "Broken links of " moduleName "\n"
-
-int objectCount = 0
-Object o
-for o in entire(m) do
+void checkModule(Module mod, string modName)
+// DESCRIPTION : Checks the links of every object in mod, and prints the broken links and a summary of the module.
 {
-  objectCount++
+  linkCount   = 0
+  brokenCount = 0
+
+  if (folderMode) print "\n"
+  print "Broken links of " modName "\n"
+
+  int objectCount = countObjects(mod)
+  int doneCount = 0
+  Object o
+  for o in entire(mod) do
+  {
+    if (doneCount % PROGRESS_STEP == 0)
+    {
+      string progressMsg = doneCount " of " objectCount " objects"
+      if (folderMode) progressMsg = modName ": " progressMsg
+      if (progressCheck(progressMsg)) break
+      // In folder mode the progress bar counts the modules
+      if (!folderMode)
+      {
+        if (!null progressDB) progressStep(doneCount)
+      }
+    }
+    doneCount++
+
+    bool objDeleted = isDeleted(o)
+    checkOutLinks(o, objDeleted)
+    checkInLinks(o, objDeleted)
+  }
+
+  print brokenCount " broken links in " linkCount " links of " doneCount " objects\n"
+
+  totalObjects += doneCount
+  totalLinks   += linkCount
+  totalBroken  += brokenCount
 }
 
-if (!isBatch())
+void collectModules(Folder f, Skip skpModules)
+// DESCRIPTION : Collects the formal modules below f, including those in sub-folders and sub-projects.
 {
+  if (null f) return
+
+  Item itm
+  for itm in f do
+  {
+    if (null itm) continue
+    if (isDeleted(itm)) continue
+
+    string itemType = type(itm)
+    if (itemType == "Folder" || itemType == "Project")
+    {
+      collectModules(folder(fullName(itm)), skpModules)
+    }
+    else if (itemType == "Formal")
+    {
+      put(skpModules, moduleCount, fullName(itm))
+      moduleCount++
+    }
+  }
+}
+
+void startProgress(int limit)
+{
+  if (isBatch()) return
   progressDB = create("Check broken links", styleFloating)
   realize progressDB
   hide progressDB
-  progressStart(progressDB, "Check broken links", "", objectCount)
+  progressStart(progressDB, "Check broken links", "", limit)
 }
 
-int doneCount = 0
-for o in entire(m) do
+void stopProgress()
 {
-  if (doneCount % PROGRESS_STEP == 0)
-  {
-    if (progressCheck(doneCount " of " objectCount " objects")) break
-    if (!null progressDB) progressStep(doneCount)
-  }
-  doneCount++
-
-  bool objDeleted = isDeleted(o)
-  checkOutLinks(o, objDeleted)
-  checkInLinks(o, objDeleted)
-}
-
-if (!null progressDB)
-{
+  if (null progressDB) return
   progressStop()
   destroy progressDB
   progressDB = null
 }
 
-// Close the modules that were opened by this script
-Module linkedMod
-for linkedMod in openedMods do
+void checkCurrentModule()
 {
-  if (!isVisible(linkedMod)) close(linkedMod, false)
-}
-delete openedMods
-current = m
+  int objectCount = countObjects(startMod)
+  string modName  = fullName(startMod)
+  startProgress(objectCount)
+  checkModule(startMod, modName)
+  stopProgress()
 
-if (checkCancelled) print "Check cancelled by the user\n"
-print "\n" brokenCount " broken links in " linkCount " links of " doneCount " objects\n"
+  closeOpenedModules()
+  current = startMod
+
+  if (checkCancelled) print "Check cancelled by the user\n"
+}
+
+void checkCurrentFolder()
+{
+  Skip skpModules = create    // index -> module name
+  collectModules(current Folder, skpModules)
+  print moduleCount " modules found\n"
+
+  startProgress(moduleCount)
+
+  int doneCount    = 0
+  int checkedCount = 0
+  string modName
+  for modName in skpModules do
+  {
+    if (progressCheck(modName)) break
+
+    ModName_ modRef = module(modName)
+    Module mod = openModule(modRef)
+    if (null mod)
+    {
+      logError("Cannot open module " modName)
+    }
+    else
+    {
+      checkModule(mod, modName)
+      checkedCount++
+    }
+    doneCount++
+    if (!null progressDB) progressStep(doneCount)
+    if (checkCancelled) break
+
+    // The opened modules stay open because the next modules often link to them, but not too many of them
+    if (openedCount > MAX_OPENED_MODULES) closeOpenedModules()
+  }
+
+  stopProgress()
+  closeOpenedModules()
+  delete skpModules
+
+  if (checkCancelled) print "\nCheck cancelled by the user\n"
+  print "\nTOTAL: " totalBroken " broken links in " totalLinks " links of " totalObjects " objects, "
+  print checkedCount " of " moduleCount " modules checked\n"
+}
+
+///////// MAIN /////////
+if (folderMode)
+{
+  checkCurrentFolder()
+}
+else
+{
+  checkCurrentModule()
+}
