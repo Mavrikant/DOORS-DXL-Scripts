@@ -266,9 +266,11 @@ It opens the current module in edit mode and deletes all outlinks of the soft-de
 
 #### Purge Deleted Objects
 
-It finds the soft-deleted objects in the current module (including their children), undeletes them, clears their heading, replaces their text with `deleted` and then deletes them permanently. Purged objects cannot be recovered with undelete.
+It finds the soft-deleted objects in the current module and everything below them, undeletes them, clears their heading, replaces their text with `deleted` and then deletes them permanently. Purged objects cannot be recovered with undelete.
 
-The line that opens the module in edit mode is commented out to prevent accidental runs. Open the module in exclusive edit mode yourself, or uncomment that line, before running the script.
+Objects are purged from the deepest level upwards, so a deleted object with children is purged together with its children. An object that cannot be purged is printed as an `ERROR:` line and is soft-deleted again.
+
+The line that opens the module in edit mode is commented out to prevent accidental runs. Open the module in exclusive edit mode yourself, or uncomment that line, before running the script; in any other mode it only shows a message. The script does not save the module: save it to make the purge permanent.
 
 ## Documentation
 

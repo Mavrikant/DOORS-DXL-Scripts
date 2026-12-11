@@ -1,45 +1,193 @@
-// This script renames deleted objects to "deleted" and purge them
+// This script renames deleted objects to "deleted" and purges them
 /*
-  This script renames deleted objects to "deleted" and purge them
+  This script renames deleted objects to "deleted" and purges them
+
+  It works on the soft-deleted objects of the current module and on everything below them.
+  Each object is undeleted, its heading is cleared, its text is replaced with "deleted" and it is
+  deleted permanently. The objects are purged from the deepest level upwards, because an object
+  that still has descendants cannot be deleted.
+  An object that cannot be purged is printed as an ERROR line and is soft-deleted again.
+  The module must be open in exclusive edit mode. It is not saved by the script.
   Author: M. Serdar Karaman
 */
 
 //**********************************  History  ******************************
 // M. Serdar Karaman  2023-02-23  Initial version
+// M. Serdar Karaman  2026-12-11  Objects with children are purged too: the children are purged and flushed first.
 
 pragma runLim, 0
 
 Module currMod = current
-//Module mod = edit(fullName(currMod), false) //Commented out in order to prevent accidental runs 
-filtering off
-showDeletedObjects(true)
+//Module mod = edit(fullName(currMod), false) //Commented out in order to prevent accidental runs
 
-void deleteObject(Object obj)
+Skip skpObjects = create   // index -> object to purge
+Skip skpDepths  = create   // index -> number of ancestors of that object
+int  objCount   = 0
+int  maxDepth   = 0
+
+int purgedCount = 0
+int failedCount = 0
+
+void showMessage(string msg)
 {
-    undelete(obj)
-    accept (obj)
-    obj."Object Heading" = ""
-    obj."Object text" = "deleted"
-    
-    Object co 
-    for co in obj do 
-    {   reject co
-        print (identifier(co) " is a child of " identifier(obj) "\n") 
-        deleteObject(co)
+  DB dbMain = create(currMod, "Purge deleted objects", styleCentered|styleFixed)
+  DBE dbeLabel = label(dbMain, msg "                       ")
+  realize(dbMain)
+  show(dbMain)
+  block(dbMain)
+  destroy(dbMain)
+}
+
+void logError(string msg)
+{
+  print "ERROR: " msg "\n"
+}
+
+bool inDeletedTree(Object obj)
+// RETURNS : true if obj or one of its ancestors is soft-deleted
+{
+  Object anc = obj
+  while (!null anc)
+  {
+    if (isDeleted(anc)) return true
+    anc = parent(anc)
+  }
+  return false
+}
+
+int depthOf(Object obj)
+// RETURNS : the number of ancestors of obj
+{
+  int objDepth = 0
+  Object anc = parent(obj)
+  while (!null anc)
+  {
+    objDepth++
+    anc = parent(anc)
+  }
+  return objDepth
+}
+
+void prepareObject(Object obj)
+// DESCRIPTION : Undeletes obj, clears its heading and replaces its text with "deleted".
+{
+  string objId = identifier(obj)
+
+  if (isDeleted(obj))
+  {
+    string undelErr = undelete(obj)
+    if (!null undelErr)
+    {
+      logError("Cannot undelete " objId ": " undelErr)
+      return
     }
-    
-    print("deleting " identifier(obj) "\n")
-    delete(obj)
+  }
+
+  // The table and row header objects have no heading or text
+  bool isTableHeader = table(obj)
+  bool isRowHeader   = row(obj)
+  if (isTableHeader || isRowHeader) return
+
+  noError()
+  obj."Object Heading" = ""
+  obj."Object Text" = "deleted"
+  string attrErr = lastError()
+  if (!null attrErr) logError("Cannot change " objId ": " attrErr)
+}
+
+void purgeObject(Object obj)
+// DESCRIPTION : Deletes obj permanently. The deletion only takes effect at the next flushDeletions.
+{
+  string objId = identifier(obj)
+
+  noError()
+  hardDelete(obj)
+  string delErr = lastError()
+  if (null delErr)
+  {
+    print "purged " objId "\n"
+    purgedCount++
+    return
+  }
+
+  logError("Cannot purge " objId ": " delErr)
+  failedCount++
+
+  // The object is soft-deleted again, so that it does not come back as a live object
+  noError()
+  softDelete(obj)
+  string softErr = lastError()
+  if (!null softErr) logError("Cannot delete " objId ": " softErr)
 }
 
 //**************************  Program starts here  ***************************
-Object o = null
-for o in currMod do 
+if (null currMod)
 {
-    reject o
-    if(isDeleted(o)) 
-    {
-        print(identifier(o) "\n")
-        deleteObject(o)
-    }
+  print "ERROR: this script must be run from a formal module\n"
+  halt
 }
+
+if (!isEdit(currMod))
+{
+  showMessage("Open the module in exclusive edit mode first!")
+  halt
+}
+
+// The objects are collected first, because objects must not be deleted inside a loop over the module
+Object o = null
+for o in entire(currMod) do
+{
+  if (!inDeletedTree(o)) continue
+
+  int objDepth = depthOf(o)
+  put(skpObjects, objCount, o)
+  put(skpDepths, objCount, objDepth)
+  objCount++
+  if (objDepth > maxDepth) maxDepth = objDepth
+}
+
+if (objCount == 0)
+{
+  print "No deleted object is found\n"
+  delete skpObjects
+  delete skpDepths
+  halt
+}
+
+print objCount " objects to purge\n"
+
+int i
+int d
+int storedDepth
+
+// Parents are undeleted before their children
+for (d = 0; d <= maxDepth; d++)
+{
+  for (i = 0; i < objCount; i++)
+  {
+    find(skpDepths, i, storedDepth)
+    if (storedDepth != d) continue
+    find(skpObjects, i, o)
+    prepareObject(o)
+  }
+}
+
+// Children are purged before their parents. A deleted object is only removed when the deletions are
+// flushed, so each level is flushed before the level above it is deleted.
+for (d = maxDepth; d >= 0; d--)
+{
+  for (i = 0; i < objCount; i++)
+  {
+    find(skpDepths, i, storedDepth)
+    if (storedDepth != d) continue
+    find(skpObjects, i, o)
+    purgeObject(o)
+  }
+  flushDeletions()
+}
+
+delete skpObjects
+delete skpDepths
+
+print purgedCount " objects purged, " failedCount " objects could not be purged\n"
+print "The module is not saved. Save it to make the purge permanent.\n"

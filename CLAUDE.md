@@ -44,7 +44,7 @@ A collection of standalone DXL scripts for IBM Rational DOORS 9.5. Each `.dxl` f
 - A "requirement" is an object whose `Req` is neither `N` nor empty; `D` means derived. The check and report scripts share this definition.
 - A script that opens modules closes them again at the end, except modules that were already open or are displayed in a window. In-links are only visible to a `Link` loop when the source module is loaded; use a `LinkRef` or `ModName_` loop (`for ref in o<-"*"`) to see them all or to load the sources first.
 - Do not name a variable after a DXL function or keyword: `row`, `table`, `cell`, `diff`, `text`, `line`, `before`, `after`, `level`, `name`, `module`, `object`. Such a variable hides the function in its scope (a `Buffer row` makes `row(o)` unusable), so grep `AllCommands.dxl` for a new identifier when in doubt.
-- `delete(Object)` is a permanent (hard) delete in DXL, not a soft delete. `PurgeDeletedObjects.dxl` keeps its `edit(...)` line commented out on purpose to prevent accidental runs; do not re-enable it.
+- `delete(Object)` is a permanent (hard) delete in DXL, not a soft delete; `hardDelete` is its current name. The object is only removed when the script ends or at `flushDeletions()`, so a parent cannot be deleted (`object has descendants`) until its deleted children are flushed, and `flushDeletions()` must not be called inside a loop over the module's objects. `PurgeDeletedObjects.dxl` collects the objects first and purges them level by level for this reason. `PurgeDeletedObjects.dxl` keeps its `edit(...)` line commented out on purpose to prevent accidental runs; do not re-enable it.
 
 ## DXL reference
 
