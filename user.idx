@@ -5,3 +5,8 @@ CompareBaselines _4 Enhanced Baseline Comparison
 GetHLRs _5 Get HLRs of selected LLR objects
 FilterMagicNumbers __ Filter objects that contains a magic number
 CopyLinks __ Copy links from one to object to another
+---------------------------
+ChangesSinceBaseline __ List changes since the last baseline
+RequirementQualityCheck __ Filter requirements that have a wording problem
+CheckBrokenLinks __ List broken links
+ExportTraceMatrix __ Export traceability matrix to CSV

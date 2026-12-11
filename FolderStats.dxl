@@ -1,0 +1,327 @@
+// Write the statistics of all modules in the current folder to a CSV file
+/*
+  Write the statistics of all modules in the current folder to a CSV file
+
+  It scans every formal module in the current folder, its sub-folders and sub-projects and writes one
+  line per module to %USERPROFILE%\Desktop\DoorsExport\FolderStats.csv:
+    module path, last baseline, objects, requirements, derived requirements, safety requirements,
+    requirements with an out-link, requirements with an in-link
+  A requirement is an object whose "Req" attribute is neither "N" nor empty. The requirement columns
+  are empty for modules without a "Req" attribute, the safety column for modules without a
+  "Safety Requirement" attribute. Nothing is modified. It can be run in batch mode.
+  Author: M. Serdar Karaman
+*/
+
+//**********************************  History  ******************************
+// M. Serdar Karaman  2026-12-01  Initial version
+
+pragma runLim, 0 // disable timeout limit
+
+// Field separator of the CSV file. Excel expects the list separator of Windows: ";" for Turkish, "," for English
+const string CSV_SEP       = ";"
+const string CSV_FILE_NAME = "FolderStats.csv"
+
+// Built in two statements: DXL would parse getenv("USERPROFILE") "\\..." as getenv("USERPROFILE\\...")
+string exportRoot = getenv("USERPROFILE")
+exportRoot = exportRoot "\\Desktop\\DoorsExport"
+
+DB   progressDB    = null   // progress window, null in batch mode
+bool scanCancelled = false
+Stream csvFile
+
+int moduleCount  = 0
+int totalObjects = 0
+int totalReqs    = 0
+int totalDerived = 0
+int totalSafety  = 0
+int totalWithOut = 0
+int totalWithIn  = 0
+
+void logError(string msg)
+// DESCRIPTION : Errors are printed instead of shown in a dialog box, so a batch run never waits for a click.
+{
+  print "ERROR: " msg "\n"
+}
+
+bool progressCheck(string msg)
+// DESCRIPTION : Shows msg in the progress window. Updating the window also keeps DOORS responsive.
+// RETURNS : true if the user has clicked Cancel
+{
+  if (null progressDB) return false
+  progressMessage(msg)
+  if (progressCancelled()) scanCancelled = true
+  return scanCancelled
+}
+
+bool dirExists(string dirPath)
+{
+  Stat st = create dirPath
+  if (null st) return false
+  bool isDir = directory st
+  delete st
+  return isDir
+}
+
+void createDir(string dirPath)
+// DESCRIPTION : mkdir halts the script when it fails, so its error is trapped and logged instead.
+{
+  noError()
+  mkdir(dirPath)
+  string err = lastError()
+  if (!null err) logError("Cannot create folder " dirPath ": " err)
+}
+
+bool makeDirs(string dirPath)
+// DESCRIPTION : Creates dirPath and its missing parent directories, from the top down.
+// RETURNS : true if dirPath exists afterwards
+{
+  if (null dirPath) return false
+  int i
+  for (i = 1; i < length(dirPath); i++)
+  {
+    // "C:\" is a drive, not a directory
+    if ((dirPath[i] == '\\') && (dirPath[i-1] != ':'))
+    {
+      string parentDir = dirPath[0:i-1]
+      if (!dirExists(parentDir)) createDir(parentDir)
+    }
+  }
+  if (!dirExists(dirPath)) createDir(dirPath)
+  return dirExists(dirPath)
+}
+
+void csvAdd(Buffer csvLine, string s)
+// DESCRIPTION : Appends s to csvLine as a quoted CSV field. Line breaks are replaced with a space.
+{
+  if (length(csvLine) > 0) csvLine += CSV_SEP
+  csvLine += '"'
+  int i
+  for (i = 0; i < length(s); i++)
+  {
+    char c = s[i]
+    if (c == '"')
+    {
+      csvLine += "\"\""
+    }
+    else if (c == '\n' || c == '\r')
+    {
+      csvLine += ' '
+    }
+    else
+    {
+      csvLine += c
+    }
+  }
+  csvLine += '"'
+}
+
+void csvAddInt(Buffer csvLine, int n, bool hasValue)
+// DESCRIPTION : Appends n to csvLine as a CSV field, or an empty field if hasValue is false
+{
+  if (length(csvLine) > 0) csvLine += CSV_SEP
+  if (hasValue) csvLine += n ""
+}
+
+void csvWrite(Buffer csvLine)
+// DESCRIPTION : Writes csvLine to the CSV file as one line and empties it
+{
+  csvFile << tempStringOf(csvLine)
+  csvFile << "\n"
+  setempty(csvLine)
+}
+
+string getBaselineStr(Baseline bLine)
+{
+  if (bLine != null) return major (bLine) "" "." minor (bLine) ""
+  else               return ""
+}
+
+bool hasOutLink(Object o)
+{
+  bool found = false
+  Link l
+  for l in o->"*" do
+  {
+    found = true
+    break
+  }
+  return found
+}
+
+bool hasInLink(Object o)
+// DESCRIPTION : The source module references are used because they are returned even if the source module
+//               is not loaded. A Link loop would only see the in-links whose source module is open.
+{
+  bool found = false
+  ModName_ srcRef
+  for srcRef in o<-"*" do
+  {
+    found = true
+    break
+  }
+  return found
+}
+
+void scanModule(string modName, Buffer csvLine)
+{
+  ModName_ modRef = module(modName)
+  bool wasOpen = open(modRef)
+
+  Module mod = read(modName, false)
+  if (null mod)
+  {
+    logError("Cannot open module " modName)
+    return
+  }
+
+  AttrDef adReq    = find(mod, "Req")
+  AttrDef adSafety = find(mod, "Safety Requirement")
+  bool hasReq    = !null adReq
+  bool hasSafety = !null adSafety
+
+  int objects = 0
+  int reqs    = 0
+  int derived = 0
+  int safety  = 0
+  int withOut = 0
+  int withIn  = 0
+
+  Object o
+  for o in entire(mod) do
+  {
+    if (isDeleted(o)) continue
+
+    // The header objects of a table and of its rows are not shown as objects
+    bool isTableHeader = table(o)
+    bool isRowHeader   = row(o)
+    if (isTableHeader || isRowHeader) continue
+    objects++
+
+    if (hasSafety)
+    {
+      string safe = o."Safety Requirement" ""
+      if (safe == "True" || safe == "Yes") safety++
+    }
+
+    if (!hasReq) continue
+    string req = o."Req" ""
+    if (req == "N" || req == "") continue
+    reqs++
+    if (req == "D") derived++
+    if (hasOutLink(o)) withOut++
+    if (hasInLink(o))  withIn++
+  }
+
+  Baseline lastBaseline = getMostRecentBaseline(mod)
+  string baselineStr = getBaselineStr(lastBaseline)
+
+  csvAdd(csvLine, modName)
+  csvAdd(csvLine, baselineStr)
+  csvAddInt(csvLine, objects, true)
+  csvAddInt(csvLine, reqs, hasReq)
+  csvAddInt(csvLine, derived, hasReq)
+  csvAddInt(csvLine, safety, hasSafety)
+  csvAddInt(csvLine, withOut, hasReq)
+  csvAddInt(csvLine, withIn, hasReq)
+  csvWrite(csvLine)
+
+  totalObjects += objects
+  totalReqs    += reqs
+  totalDerived += derived
+  totalSafety  += safety
+  totalWithOut += withOut
+  totalWithIn  += withIn
+
+  // A module that was already open belongs to the user and stays open
+  if (!wasOpen) close(mod, false)
+}
+
+void collectModules(Folder f, Skip skpModules)
+// DESCRIPTION : Collects the formal modules below f, including those in sub-folders and sub-projects.
+{
+  if (null f) return
+
+  Item itm
+  for itm in f do
+  {
+    if (null itm) continue
+    if (isDeleted(itm)) continue
+
+    string itemType = type(itm)
+    if (itemType == "Folder" || itemType == "Project")
+    {
+      collectModules(folder(fullName(itm)), skpModules)
+    }
+    else if (itemType == "Formal")
+    {
+      put(skpModules, moduleCount, fullName(itm))
+      moduleCount++
+    }
+  }
+}
+
+
+/************************************
+  MAIN
+************************************/
+Skip skpModules = create    // index -> module name
+collectModules(current Folder, skpModules)
+print moduleCount " modules found\n"
+
+if (!makeDirs(exportRoot))
+{
+  print "ERROR: the export folder " exportRoot " cannot be created\n"
+  halt
+}
+
+string csvPath = exportRoot "\\" CSV_FILE_NAME
+csvFile = write(csvPath, CP_UTF8)
+if (null csvFile)
+{
+  print "ERROR: cannot write " csvPath "\n"
+  halt
+}
+
+Buffer csvLine = create
+csvAdd(csvLine, "Module")
+csvAdd(csvLine, "Last baseline")
+csvAdd(csvLine, "Objects")
+csvAdd(csvLine, "Requirements")
+csvAdd(csvLine, "Derived")
+csvAdd(csvLine, "Safety")
+csvAdd(csvLine, "With out-link")
+csvAdd(csvLine, "With in-link")
+csvWrite(csvLine)
+
+if (!isBatch())
+{
+  progressDB = create("Folder stats", styleFloating)
+  realize progressDB
+  hide progressDB
+  progressStart(progressDB, "Folder stats", "", moduleCount)
+}
+
+int doneCount = 0
+string modName
+for modName in skpModules do
+{
+  if (progressCheck(modName)) break
+  scanModule(modName, csvLine)
+  doneCount++
+  if (!null progressDB) progressStep(doneCount)
+}
+
+if (!null progressDB)
+{
+  progressStop()
+  destroy progressDB
+  progressDB = null
+}
+close csvFile
+delete csvLine
+delete skpModules
+
+if (scanCancelled) print "Scan cancelled by the user\n"
+print doneCount " of " moduleCount " modules written to " csvPath "\n"
+print "TOTAL: " totalObjects " objects, " totalReqs " requirements, " totalDerived " derived, " totalSafety " safety, "
+print totalWithOut " with out-link, " totalWithIn " with in-link\n"

@@ -1,0 +1,194 @@
+// Filter the requirements that have a wording problem
+/*
+  Filter the requirements that have a wording problem
+
+  It checks the text of every requirement in the current module and reports:
+    - placeholders (TBD, TBC, TBS)
+    - weak words (should, may, etc, and/or, ...)
+    - requirements without "shall" and requirements with more than one "shall"
+    - an empty "Means of Verification" attribute, if the module has this attribute
+  A requirement is an object whose "Req" attribute is neither "N" nor empty. If the module has no
+  "Req" attribute, every object that has a text is checked.
+  The findings are printed and the objects that have a finding are filtered. Nothing is modified.
+  Author: M. Serdar Karaman
+*/
+
+//**********************************  History  ******************************
+// M. Serdar Karaman  2026-12-01  Initial version
+
+pragma runLim, 0 // disable timeout limit
+
+// The words are searched as whole words without regard to case. They must be written in lower case here.
+string PLACEHOLDER_WORDS[] = {"tbd", "tbc", "tbs"}
+string WEAK_WORDS[]        = {"should", "may", "might", "could", "etc", "and/or", "as appropriate", "if possible", "approximately", "adequate", "user friendly"}
+const string MOV_ATTR      = "Means of Verification"
+
+Module m = current
+
+int checkedCount     = 0   // requirements checked
+int reportedCount    = 0   // requirements with at least one finding
+int placeholderCount = 0
+int weakCount        = 0
+int noShallCount     = 0
+int multiShallCount  = 0
+int noMovCount       = 0
+
+int countWord(string str, string word)
+// DESCRIPTION : Counts the occurrences of word in str. An occurrence inside of a longer word is not
+//               counted: "may" is not found in "mayor". str and word must be in lower case.
+{
+  int hits    = 0
+  int strLen  = length(str)
+  int wordLen = length(word)
+  int pos     = 0
+
+  while (pos < strLen)
+  {
+    int offset   = 0
+    int matchLen = 0
+    string rest  = str[pos:]
+    if (!findPlainText(rest, word, offset, matchLen, true)) break
+
+    int startPos = pos + offset
+    int afterPos = startPos + wordLen   // index of the first character after the match
+
+    bool isWholeWord = true
+    if (startPos > 0)
+    {
+      char prevChar = str[startPos-1]
+      if (isalnum(prevChar)) isWholeWord = false
+    }
+    if (afterPos < strLen)
+    {
+      char nextChar = str[afterPos]
+      if (isalnum(nextChar)) isWholeWord = false
+    }
+
+    if (isWholeWord) hits++
+    pos = afterPos
+  }
+  return hits
+}
+
+bool checkObject(Object o, bool hasMov)
+// DESCRIPTION : Prints the findings of the requirement o
+// RETURNS : true if o has at least one finding
+{
+  bool hasFinding = false
+  string objId    = identifier(o)
+  string reqText  = o."Object Text" ""
+  string lowText  = lower(reqText)
+  string w
+  int i
+
+  for (i = 0; i < sizeof PLACEHOLDER_WORDS; i++)
+  {
+    w = PLACEHOLDER_WORDS[i]
+    if (countWord(lowText, w) > 0)
+    {
+      print objId ": placeholder \"" w "\"\n"
+      placeholderCount++
+      hasFinding = true
+    }
+  }
+
+  for (i = 0; i < sizeof WEAK_WORDS; i++)
+  {
+    w = WEAK_WORDS[i]
+    if (countWord(lowText, w) > 0)
+    {
+      print objId ": weak word \"" w "\"\n"
+      weakCount++
+      hasFinding = true
+    }
+  }
+
+  int shallCount = countWord(lowText, "shall")
+  if (shallCount == 0)
+  {
+    print objId ": no \"shall\"\n"
+    noShallCount++
+    hasFinding = true
+  }
+  else if (shallCount > 1)
+  {
+    print objId ": " shallCount " \"shall\"\n"
+    multiShallCount++
+    hasFinding = true
+  }
+
+  if (hasMov)
+  {
+    string mov = o.MOV_ATTR ""
+    if (mov == "")
+    {
+      print objId ": empty " MOV_ATTR "\n"
+      noMovCount++
+      hasFinding = true
+    }
+  }
+
+  return hasFinding
+}
+
+///////// MAIN /////////
+if (null m)
+{
+  print "ERROR: this script must be run from a formal module\n"
+  halt
+}
+
+AttrDef adReq = find(m, "Req")
+AttrDef adMov = find(m, MOV_ATTR)
+bool hasReq = !null adReq
+bool hasMov = !null adMov
+
+string moduleName = fullName(m)
+print "Requirement quality check of " moduleName "\n"
+
+filtering off
+Object o
+for o in entire(m) do
+{
+  bool isRequirement = false
+  if (!isDeleted(o))
+  {
+    if (hasReq)
+    {
+      string req = o."Req" ""
+      if (req != "N" && req != "") isRequirement = true
+    }
+    else
+    {
+      string objText = o."Object Text" ""
+      if (objText != "") isRequirement = true
+    }
+  }
+
+  bool hasFinding = false
+  if (isRequirement)
+  {
+    checkedCount++
+    hasFinding = checkObject(o, hasMov)
+  }
+
+  if (hasFinding)
+  {
+    reportedCount++
+    accept o
+  }
+  else
+  {
+    reject o
+  }
+}
+
+print "\n" reportedCount " of " checkedCount " requirements have a finding\n"
+print "  " placeholderCount " placeholders\n"
+print "  " weakCount " weak words\n"
+print "  " noShallCount " without \"shall\"\n"
+print "  " multiShallCount " with more than one \"shall\"\n"
+if (hasMov) print "  " noMovCount " with an empty " MOV_ATTR "\n"
+
+if (reportedCount > 0) filtering on   // show only the requirements that have a finding
+refresh m

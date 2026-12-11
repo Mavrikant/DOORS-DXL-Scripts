@@ -25,10 +25,16 @@ Scripts listed in `user.idx` appear in the **User** menu of a module window. The
 | [Get HLRs](#get-hlrs-ctrl--5) | `GetHLRs.dxl` | ✓ | Ctrl + 5 |
 | [Filter Magic Numbers](#filter-magic-numbers) | `FilterMagicNumbers.dxl` | ✓ | |
 | [Copy Links](#copy-links) | `CopyLinks.dxl` | ✓ | |
+| [Changes Since Baseline](#changes-since-baseline) | `ChangesSinceBaseline.dxl` | ✓ | |
+| [Requirement Quality Check](#requirement-quality-check) | `RequirementQualityCheck.dxl` | ✓ | |
+| [Check Broken Links](#check-broken-links) | `CheckBrokenLinks.dxl` | ✓ | |
+| [Export Trace Matrix](#export-trace-matrix) | `ExportTraceMatrix.dxl` | ✓ | |
 | [Print Baselines and CRs](#print-baselines-and-crs) | `PrintBaselineAndCRs.dxl` | | |
 | [Export All Modules into HTML](#export-all-modules-into-html) | `ExportAllModulesIntoHTML.dxl` | | |
 | [Export to JSON](#export-to-json) | `ExportToJSON.dxl` | | |
+| [Folder Stats](#folder-stats) | `FolderStats.dxl` | | |
 | [Check Safety Related Tag](#check-safety-related-tag) | `CheckSafetyRelatedTag.dxl` | | |
+| [Trace Coverage](#trace-coverage) | `TraceCoverage.dxl` | | |
 | [List Derived Requirements](#list-derived-requirements) | `ListDerivedReqs.dxl` | | |
 | [List Safety Requirements](#list-safety-requirements) | `ListSafetyReqs.dxl` | | |
 | [Module Stats](#module-stats) | `ModuleStats.dxl` | | |
@@ -74,6 +80,25 @@ It prints every baseline of the current module with its CR number. The CR number
 1.1: CR-145
 ```
 
+#### Changes Since Baseline
+
+It compares the current version of the current module with its most recent baseline. The result is printed, copied to the clipboard, and the reported objects are filtered in the module window.
+
+```
+Changes of /Project/Folder/LLR_Module since baseline 1.2
+NEW: LLR_245
+CHANGED: LLR_101 (Object Text, Means of Verification)
+CHANGED: LLR_118 (moved)
+DELETED: LLR_87
+2 new, 5 changed, 1 deleted, 0 restored, 0 purged
+```
+
+- **Compared:** the heading, the text and every object attribute that is neither a system nor a DXL attribute, as plain text. A change of only the formatting, or of a picture, is not detected.
+- **Moved:** an object whose parent has changed. A change of the order below the same parent is not detected.
+- **Deleted / Restored / Purged:** soft-deleted since the baseline, undeleted since the baseline, and removed permanently since the baseline.
+
+The filter replaces the filter that was set in the module window. Turn filtering off to see all objects again.
+
 ### Export
 
 #### Export All Modules into HTML
@@ -108,9 +133,86 @@ It exports the current module to a UTF-8 JSON file. A dialog asks for the destin
 }
 ```
 
+#### Folder Stats
+
+It scans every formal module in the current folder, its subfolders and sub-projects, and writes one line per module to ```%USERPROFILE%\Desktop\DoorsExport\FolderStats.csv```. The totals are printed to the DXL output. It shows a progress window with a **Cancel** button and can also be run in batch mode.
+
+| Column | Content |
+| --- | --- |
+| Module | Full path of the module |
+| Last baseline | Number of the most recent baseline, empty if there is none |
+| Objects | Objects that are not deleted (table and row header objects are not counted) |
+| Requirements | Objects whose `Req` attribute is neither `N` nor empty |
+| Derived | Requirements whose `Req` attribute is `D` |
+| Safety | Objects whose `Safety Requirement` attribute is `True` or `Yes` |
+| With out-link | Requirements that have at least one out-link |
+| With in-link | Requirements that have at least one in-link |
+
+The requirement columns are empty for a module without a `Req` attribute, and the safety column for a module without a `Safety Requirement` attribute.
+
+#### Export Trace Matrix
+
+It follows the out-links of every requirement in the current module, then the out-links of the linked objects, and so on (for example LLR → HLR → PIDS/ICD). Every chain is written as one line to ```%USERPROFILE%\Desktop\DoorsExport\TraceMatrix_<module name>.csv```. A requirement without any out-link is written as a line that has only level 0, so gaps are visible in the matrix.
+
+| Level 0 ID | Level 0 text | Level 1 ID | Level 1 text | Level 2 ID | Level 2 text |
+| --- | --- | --- | --- | --- | --- |
+| LLR_101 | The software shall ... | HLR_12 | The system shall ... | PIDS_4 | The unit shall ... |
+| LLR_101 | The software shall ... | HLR_15 | The system shall ... | | |
+| LLR_102 | The software shall ... | | | | |
+
+A requirement is an object whose `Req` attribute is neither `N` nor empty. If the module has no `Req` attribute, every object that has a text is exported. Linked modules are opened read-only and closed again at the end. `MAX_DEPTH` (4 levels above the current module) and `TEXT_MAX` (200 characters per text) are at the top of the script.
+
+#### CSV files
+
+Both CSV files are UTF-8 and use `;` as the field separator, which is what Excel expects when the list separator of Windows is `;` (Turkish, German, ...). Change `CSV_SEP` at the top of the script to `,` for an English Windows. If Excel shows wrong characters, import the file with **Data → From Text/CSV** and select UTF-8.
+
 ### Requirement checks
 
 These scripts only read data and print their results to the DXL output window.
+
+#### Trace Coverage
+
+It scans every formal module in the current folder, its subfolders and sub-projects, and prints the requirements that are not traced. Modules without a `Req` attribute are skipped.
+
+- `NO UPLINK`: a requirement that is not derived (`Req` is not `D`) and has no out-link.
+- `NO DOWNLINK`: a requirement that has no in-link. This is expected in the modules of the lowest level.
+
+```
+/Project/Folder/HLR_Module
+  NO UPLINK: HLR_12
+  NO DOWNLINK: HLR_40
+  120 requirements, uplink coverage 99%, downlink coverage 99%
+```
+
+A total for the folder is printed at the end. Any link counts: the script does not look at the module on the other end of the link.
+
+#### Requirement Quality Check
+
+It checks the text of every requirement in the current module, prints the findings and filters the requirements that have at least one finding:
+
+- placeholders: `TBD`, `TBC`, `TBS`,
+- weak words: `should`, `may`, `might`, `could`, `etc`, `and/or`, `as appropriate`, `if possible`, `approximately`, `adequate`, `user friendly`,
+- no `shall`, or more than one `shall`,
+- an empty `Means of Verification` attribute, if the module has this attribute.
+
+Words are matched as whole words without regard to case. The word lists are at the top of the script. If the module has no `Req` attribute, every object that has a text is checked.
+
+```
+LLR_101: placeholder "tbd"
+LLR_118: weak word "should"
+LLR_118: no "shall"
+LLR_130: 2 "shall"
+```
+
+#### Check Broken Links
+
+It checks the out-links and in-links of every object in the current module, including the soft-deleted objects, and prints:
+
+- links from or to a soft-deleted object of the current module,
+- out-links to a soft-deleted object, to an object that does not exist any more, or to a module that is deleted or cannot be opened,
+- in-links from a soft-deleted object or from a deleted module.
+
+Linked modules are opened read-only and closed again at the end, so the first run on a module with many links takes a while. The links are only listed; [Delete Outlinks on Deleted Objects](#delete-outlinks-on-deleted-objects) can remove the out-links of the deleted objects.
 
 #### Check Safety Related Tag
 
