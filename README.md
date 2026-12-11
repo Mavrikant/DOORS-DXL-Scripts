@@ -12,34 +12,34 @@ A collection of useful DOORS DXL scripts that are independent of any specific pr
 - Download all files inside of this repo.
 - Copy all files into your Doors installation folder ```C:\Program Files (x86)\IBM\Rational\DOORS\9.5\lib\dxl\addins\user```
 
-Scripts listed in `user.idx` appear in the **User** menu of a module window. The other scripts are not in the menu; open them in the DXL editor (**Tools → Edit DXL...**), load the file and run it.
+Every script appears in the **User** menu of a module window. `user.idx` gives each one a readable label, sets the order and the separators of the menu, and assigns the shortcuts. A script can also be run from the DXL editor (**Tools → Edit DXL...**): load the file and run it.
 
 ## Overview
 
-| Script | File | User menu | Shortcut |
-| --- | --- | :---: | :---: |
-| [Copy Baseline Number](#copy-baseline-number-ctrl--1) | `CopyBaselineNumber.dxl` | ✓ | Ctrl + 1 |
-| [Copy Module Path](#copy-module-path-ctrl--2) | `CopyModulePath.dxl` | ✓ | Ctrl + 2 |
-| [Copy Object ID](#copy-object-id-ctrl--3) | `CopyObjectID.dxl` | ✓ | Ctrl + 3 |
-| [Enhanced Baseline Comparison](#enhanced-baseline-comparison-ctrl--4) | `CompareBaselines.dxl` | ✓ | Ctrl + 4 |
-| [Get HLRs](#get-hlrs-ctrl--5) | `GetHLRs.dxl` | ✓ | Ctrl + 5 |
-| [Filter Magic Numbers](#filter-magic-numbers) | `FilterMagicNumbers.dxl` | ✓ | |
-| [Copy Links](#copy-links) | `CopyLinks.dxl` | ✓ | |
-| [Changes Since Baseline](#changes-since-baseline) | `ChangesSinceBaseline.dxl` | ✓ | |
-| [Requirement Quality Check](#requirement-quality-check) | `RequirementQualityCheck.dxl` | ✓ | |
-| [Check Broken Links](#check-broken-links) | `CheckBrokenLinks.dxl` | ✓ | |
-| [Export Trace Matrix](#export-trace-matrix) | `ExportTraceMatrix.dxl` | ✓ | |
-| [Print Baselines and CRs](#print-baselines-and-crs) | `PrintBaselineAndCRs.dxl` | | |
-| [Export All Modules into HTML](#export-all-modules-into-html) | `ExportAllModulesIntoHTML.dxl` | | |
-| [Export to JSON](#export-to-json) | `ExportToJSON.dxl` | | |
-| [Folder Stats](#folder-stats) | `FolderStats.dxl` | | |
-| [Check Safety Related Tag](#check-safety-related-tag) | `CheckSafetyRelatedTag.dxl` | | |
-| [Trace Coverage](#trace-coverage) | `TraceCoverage.dxl` | | |
-| [List Derived Requirements](#list-derived-requirements) | `ListDerivedReqs.dxl` | | |
-| [List Safety Requirements](#list-safety-requirements) | `ListSafetyReqs.dxl` | | |
-| [Module Stats](#module-stats) | `ModuleStats.dxl` | | |
-| [Delete Outlinks on Deleted Objects](#delete-outlinks-on-deleted-objects) | `DeleteOutlinksOnDeletedObjects.dxl` | | |
-| [Purge Deleted Objects](#purge-deleted-objects) | `PurgeDeletedObjects.dxl` | | |
+| Script | File | User menu label | Shortcut |
+| --- | --- | --- | :---: |
+| [Copy Baseline Number](#copy-baseline-number-ctrl--1) | `CopyBaselineNumber.dxl` | Copy last baseline number | Ctrl + 1 |
+| [Copy Module Path](#copy-module-path-ctrl--2) | `CopyModulePath.dxl` | Copy module path | Ctrl + 2 |
+| [Copy Object ID](#copy-object-id-ctrl--3) | `CopyObjectID.dxl` | Copy ID of selected objects | Ctrl + 3 |
+| [Enhanced Baseline Comparison](#enhanced-baseline-comparison-ctrl--4) | `CompareBaselines.dxl` | Compare two baselines | Ctrl + 4 |
+| [Get HLRs](#get-hlrs-ctrl--5) | `GetHLRs.dxl` | Copy HLR IDs of selected LLR objects | Ctrl + 5 |
+| [Changes Since Baseline](#changes-since-baseline) | `ChangesSinceBaseline.dxl` | Show changes since last baseline | |
+| [Print Baselines and CRs](#print-baselines-and-crs) | `PrintBaselineAndCRs.dxl` | List baselines with CR numbers | |
+| [Requirement Quality Check](#requirement-quality-check) | `RequirementQualityCheck.dxl` | Check requirement wording | |
+| [Filter Magic Numbers](#filter-magic-numbers) | `FilterMagicNumbers.dxl` | Find magic numbers in requirements | |
+| [Check Safety Related Tag](#check-safety-related-tag) | `CheckSafetyRelatedTag.dxl` | Check safety tags against PIDS and ICD | |
+| [Check Broken Links](#check-broken-links) | `CheckBrokenLinks.dxl` | Find broken links | |
+| [Trace Coverage](#trace-coverage) | `TraceCoverage.dxl` | Find untraced requirements in folder | |
+| [List Derived Requirements](#list-derived-requirements) | `ListDerivedReqs.dxl` | List derived requirements in folder | |
+| [List Safety Requirements](#list-safety-requirements) | `ListSafetyReqs.dxl` | List safety requirements in folder | |
+| [Module Stats](#module-stats) | `ModuleStats.dxl` | Show module outline with object counts | |
+| [Export Trace Matrix](#export-trace-matrix) | `ExportTraceMatrix.dxl` | Export traceability matrix to CSV | |
+| [Folder Stats](#folder-stats) | `FolderStats.dxl` | Export folder statistics to CSV | |
+| [Export to JSON](#export-to-json) | `ExportToJSON.dxl` | Export module to JSON | |
+| [Export All Modules into HTML](#export-all-modules-into-html) | `ExportAllModulesIntoHTML.dxl` | Export all modules in folder to HTML | |
+| [Copy Links](#copy-links) | `CopyLinks.dxl` | Copy links to another object | |
+| [Delete Outlinks on Deleted Objects](#delete-outlinks-on-deleted-objects) | `DeleteOutlinksOnDeletedObjects.dxl` | Delete out-links of deleted objects | |
+| [Purge Deleted Objects](#purge-deleted-objects) | `PurgeDeletedObjects.dxl` | Purge deleted objects permanently | |
 
 ## Scripts
 
@@ -106,7 +106,7 @@ The filter replaces the filter that was set in the module window. Turn filtering
 It exports every formal module in the current folder, its subfolders and sub-projects to a fancy-styled, useful HTML report. The report is written to ```%USERPROFILE%\Desktop\DoorsExport```, in a directory tree that mirrors the DOORS folders. A directory is only created when a module in it is exported.
 
 - **View:** if a module has a view named `Export`, that view (and its columns) is used. Otherwise, the module's default view is used. Layout DXL columns are evaluated for every object, so a dedicated `Export` view without them makes the export much faster. A module that is open in a window keeps its current view.
-- **Bullets:** bullets of lists in rich text are written as a Unicode bullet character (•) instead of the `bullet.gif` image, so no image file is needed next to the exported HTML.
+- **Bullets:** bullets of lists in rich text are written as a Unicode bullet character (•), so no image file is needed next to the exported HTML.
 - **Pictures:** pictures larger than 600×400 px are shown smaller in the table, keeping their proportions. Clicking one shows it enlarged on the same page; a click anywhere or the Esc key closes it. The limits are `IMAGE_MAX_WIDTH` and `IMAGE_MAX_HEIGHT` at the top of the script.
 - **Progress:** when run interactively, a progress window shows the current module and has a **Cancel** button. After a cancel, the export stops within 100 objects, and the HTML file of the module being exported is left incomplete.
 - **Errors:** problems (a folder that cannot be created, a picture that cannot be exported, ...) are printed to the DXL output as `ERROR:` lines instead of dialog boxes, so a batch run never waits for a click.

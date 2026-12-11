@@ -14,7 +14,7 @@
 //                                     between modules, progress bar with cancel, errors are logged instead of
 //                                     shown in dialogs, "Export" view is used when a module has one.
 // M. Serdar Karaman       2026-09-28  Large pictures are shown at a medium size and open enlarged on click.
-// M. Serdar Karaman       2026-10-01  List bullets are written as a Unicode character instead of the bullet.gif image.
+// M. Serdar Karaman       2026-10-01  List bullets are written as a Unicode character.
 
 #include <utils\openModulesMemoryManagement.inc>
 #include <utils\doctools/itfutil.inc>
@@ -211,8 +211,8 @@ Object cellTable(Object o) {
     return null
 }
 
-// htmlText writes the bullets of rich text lists as <img src=bullet.gif> tags. They are replaced by a Unicode bullet,
-// so the image file does not have to be copied next to every exported module.
+// htmlText writes the bullets of rich text lists as image tags. They are replaced by a Unicode bullet,
+// so the export needs no image file.
 const string BULLET_CHAR = "•&nbsp;"
 Regexp reBulletImg = regexp2 "<[iI][mM][gG][^>]*bullet.gif[^>]*>"
 

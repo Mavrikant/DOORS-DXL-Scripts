@@ -1,12 +1,26 @@
-CopyBaselineNumber _1 Copy baseline number
+CopyBaselineNumber _1 Copy last baseline number
 CopyModulePath _2 Copy module path
-CopyObjectID _3 Copy object ID
-CompareBaselines _4 Enhanced Baseline Comparison
-GetHLRs _5 Get HLRs of selected LLR objects
-FilterMagicNumbers __ Filter objects that contains a magic number
-CopyLinks __ Copy links from one to object to another
+CopyObjectID _3 Copy ID of selected objects
+CompareBaselines _4 Compare two baselines
+GetHLRs _5 Copy HLR IDs of selected LLR objects
 ---------------------------
-ChangesSinceBaseline __ List changes since the last baseline
-RequirementQualityCheck __ Filter requirements that have a wording problem
-CheckBrokenLinks __ List broken links
+ChangesSinceBaseline __ Show changes since last baseline
+PrintBaselineAndCRs __ List baselines with CR numbers
+---------------------------
+RequirementQualityCheck __ Check requirement wording
+FilterMagicNumbers __ Find magic numbers in requirements
+CheckSafetyRelatedTag __ Check safety tags against PIDS and ICD
+CheckBrokenLinks __ Find broken links
+TraceCoverage __ Find untraced requirements in folder
+ListDerivedReqs __ List derived requirements in folder
+ListSafetyReqs __ List safety requirements in folder
+ModuleStats __ Show module outline with object counts
+---------------------------
 ExportTraceMatrix __ Export traceability matrix to CSV
+FolderStats __ Export folder statistics to CSV
+ExportToJSON __ Export module to JSON
+ExportAllModulesIntoHTML __ Export all modules in folder to HTML
+---------------------------
+CopyLinks __ Copy links to another object
+DeleteOutlinksOnDeletedObjects __ Delete out-links of deleted objects
+PurgeDeletedObjects __ Purge deleted objects permanently
