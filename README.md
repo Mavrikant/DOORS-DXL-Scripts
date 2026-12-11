@@ -206,13 +206,25 @@ LLR_130: 2 "shall"
 
 #### Check Broken Links
 
-It checks the out-links and in-links of every object in the current module, including the soft-deleted objects, and prints:
+It checks the out-links and in-links of every object, including the soft-deleted objects. What it checks depends on where it is run:
 
-- links from or to a soft-deleted object of the current module,
+- **From a module window** (the **User** menu, or **Tools → Edit DXL...** of the module): only that module.
+- **Without a current module** (**Tools → Edit DXL...** of the Database Explorer, or batch mode): every formal module in the current folder, its subfolders and sub-projects. It shows a progress window with a **Cancel** button and prints a total at the end.
+
+It prints:
+
+- links from or to a soft-deleted object of the checked module,
 - out-links to a soft-deleted object, to an object that does not exist any more, or to a module that is deleted or cannot be opened,
 - in-links from a soft-deleted object or from a deleted module.
 
-Linked modules are opened read-only and closed again at the end, so the first run on a module with many links takes a while. The links are only listed; [Delete Outlinks on Deleted Objects](#delete-outlinks-on-deleted-objects) can remove the out-links of the deleted objects.
+```
+Broken links of /Project/Folder/LLR_Module
+LLR_12: out-link to deleted object HLR_3
+LLR_40: deleted object has an out-link to /Project/Folder/HLR_Module #57
+2 broken links in 340 links of 512 objects
+```
+
+Modules are opened read-only and closed again by the script, so the first run on a module with many links takes a while. In a folder, a broken link between two checked modules is printed under both of them. The links are only listed; [Delete Outlinks on Deleted Objects](#delete-outlinks-on-deleted-objects) can remove the out-links of the deleted objects.
 
 #### Check Safety Related Tag
 
