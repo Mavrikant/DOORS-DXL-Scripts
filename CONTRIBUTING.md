@@ -18,7 +18,7 @@ Use the issue templates. Include your DOORS version, the script name, how you la
    ```
 
 4. Append a history line when you modify an existing script.
-5. If a script should appear in the **User** menu, add it to `user.idx`. Keep `user.hlp` and `user.idx` at the top level.
+5. Add every new script to `user.idx` with a short, readable menu label. A script that is not listed still shows up in the **User** menu, under its file name. Keep `user.hlp` and `user.idx` at the top level.
 6. Update `README.md` (overview table and the script's section) when you add, rename or change a script's behavior.
 7. Long-running scripts should use `pragma runLim, 0` and avoid modal dialogs so they work in batch mode.
 8. Keep each file's encoding and use CRLF line endings.

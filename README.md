@@ -12,34 +12,34 @@ A collection of useful DOORS DXL scripts that are independent of any specific pr
 - Download all files inside of this repo.
 - Copy all files into your Doors installation folder ```C:\Program Files (x86)\IBM\Rational\DOORS\9.5\lib\dxl\addins\user```
 
-Scripts listed in `user.idx` appear in the **User** menu of a module window. The other scripts are not in the menu; open them in the DXL editor (**Tools → Edit DXL...**), load the file and run it.
+Every script appears in the **User** menu of a module window. `user.idx` gives each one a readable label, sets the order and the separators of the menu, and assigns the shortcuts. A script can also be run from the DXL editor (**Tools → Edit DXL...**): load the file and run it.
 
 ## Overview
 
-| Script | File | User menu | Shortcut |
-| --- | --- | :---: | :---: |
-| [Copy Baseline Number](#copy-baseline-number-ctrl--1) | `CopyBaselineNumber.dxl` | ✓ | Ctrl + 1 |
-| [Copy Module Path](#copy-module-path-ctrl--2) | `CopyModulePath.dxl` | ✓ | Ctrl + 2 |
-| [Copy Object ID](#copy-object-id-ctrl--3) | `CopyObjectID.dxl` | ✓ | Ctrl + 3 |
-| [Enhanced Baseline Comparison](#enhanced-baseline-comparison-ctrl--4) | `CompareBaselines.dxl` | ✓ | Ctrl + 4 |
-| [Get HLRs](#get-hlrs-ctrl--5) | `GetHLRs.dxl` | ✓ | Ctrl + 5 |
-| [Filter Magic Numbers](#filter-magic-numbers) | `FilterMagicNumbers.dxl` | ✓ | |
-| [Copy Links](#copy-links) | `CopyLinks.dxl` | ✓ | |
-| [Changes Since Baseline](#changes-since-baseline) | `ChangesSinceBaseline.dxl` | ✓ | |
-| [Requirement Quality Check](#requirement-quality-check) | `RequirementQualityCheck.dxl` | ✓ | |
-| [Check Broken Links](#check-broken-links) | `CheckBrokenLinks.dxl` | ✓ | |
-| [Export Trace Matrix](#export-trace-matrix) | `ExportTraceMatrix.dxl` | ✓ | |
-| [Print Baselines and CRs](#print-baselines-and-crs) | `PrintBaselineAndCRs.dxl` | | |
-| [Export All Modules into HTML](#export-all-modules-into-html) | `ExportAllModulesIntoHTML.dxl` | | |
-| [Export to JSON](#export-to-json) | `ExportToJSON.dxl` | | |
-| [Folder Stats](#folder-stats) | `FolderStats.dxl` | | |
-| [Check Safety Related Tag](#check-safety-related-tag) | `CheckSafetyRelatedTag.dxl` | | |
-| [Trace Coverage](#trace-coverage) | `TraceCoverage.dxl` | | |
-| [List Derived Requirements](#list-derived-requirements) | `ListDerivedReqs.dxl` | | |
-| [List Safety Requirements](#list-safety-requirements) | `ListSafetyReqs.dxl` | | |
-| [Module Stats](#module-stats) | `ModuleStats.dxl` | | |
-| [Delete Outlinks on Deleted Objects](#delete-outlinks-on-deleted-objects) | `DeleteOutlinksOnDeletedObjects.dxl` | | |
-| [Purge Deleted Objects](#purge-deleted-objects) | `PurgeDeletedObjects.dxl` | | |
+| Script | File | User menu label | Shortcut |
+| --- | --- | --- | :---: |
+| [Copy Baseline Number](#copy-baseline-number-ctrl--1) | `CopyBaselineNumber.dxl` | Copy last baseline number | Ctrl + 1 |
+| [Copy Module Path](#copy-module-path-ctrl--2) | `CopyModulePath.dxl` | Copy module path | Ctrl + 2 |
+| [Copy Object ID](#copy-object-id-ctrl--3) | `CopyObjectID.dxl` | Copy ID of selected objects | Ctrl + 3 |
+| [Enhanced Baseline Comparison](#enhanced-baseline-comparison-ctrl--4) | `CompareBaselines.dxl` | Compare two baselines | Ctrl + 4 |
+| [Get HLRs](#get-hlrs-ctrl--5) | `GetHLRs.dxl` | Copy HLR IDs of selected LLR objects | Ctrl + 5 |
+| [Changes Since Baseline](#changes-since-baseline) | `ChangesSinceBaseline.dxl` | Show changes since last baseline | |
+| [Print Baselines and CRs](#print-baselines-and-crs) | `PrintBaselineAndCRs.dxl` | List baselines with CR numbers | |
+| [Requirement Quality Check](#requirement-quality-check) | `RequirementQualityCheck.dxl` | Check requirement wording | |
+| [Filter Magic Numbers](#filter-magic-numbers) | `FilterMagicNumbers.dxl` | Find magic numbers in requirements | |
+| [Check Safety Related Tag](#check-safety-related-tag) | `CheckSafetyRelatedTag.dxl` | Check safety tags against PIDS and ICD | |
+| [Check Broken Links](#check-broken-links) | `CheckBrokenLinks.dxl` | Find broken links | |
+| [Trace Coverage](#trace-coverage) | `TraceCoverage.dxl` | Find untraced requirements in folder | |
+| [List Derived Requirements](#list-derived-requirements) | `ListDerivedReqs.dxl` | List derived requirements in folder | |
+| [List Safety Requirements](#list-safety-requirements) | `ListSafetyReqs.dxl` | List safety requirements in folder | |
+| [Module Stats](#module-stats) | `ModuleStats.dxl` | Show module outline with object counts | |
+| [Export Trace Matrix](#export-trace-matrix) | `ExportTraceMatrix.dxl` | Export traceability matrix to CSV | |
+| [Folder Stats](#folder-stats) | `FolderStats.dxl` | Export folder statistics to CSV | |
+| [Export to JSON](#export-to-json) | `ExportToJSON.dxl` | Export module to JSON | |
+| [Export All Modules into HTML](#export-all-modules-into-html) | `ExportAllModulesIntoHTML.dxl` | Export all modules in folder to HTML | |
+| [Copy Links](#copy-links) | `CopyLinks.dxl` | Copy links to another object | |
+| [Delete Outlinks on Deleted Objects](#delete-outlinks-on-deleted-objects) | `DeleteOutlinksOnDeletedObjects.dxl` | Delete out-links of deleted objects | |
+| [Purge Deleted Objects](#purge-deleted-objects) | `PurgeDeletedObjects.dxl` | Purge deleted objects permanently | |
 
 ## Scripts
 

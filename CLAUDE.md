@@ -11,14 +11,14 @@ A collection of standalone DXL scripts for IBM Rational DOORS 9.5. Each `.dxl` f
 ## Running scripts
 
 - Install: copy the repo contents into `C:\Program Files (x86)\IBM\Rational\DOORS\9.5\lib\dxl\addins\user`. The folder is a DOORS addins library, so `user.hlp` and `user.idx` must stay at the top level.
-- Interactive: from a module window, use the **User** menu (for scripts listed in `user.idx`), or **Tools → Edit DXL...** to load and run any file.
+- Interactive: from a module window, use the **User** menu, or **Tools → Edit DXL...** to load and run any file.
 - Batch (no GUI), as used for the scheduled HTML export:
   `"C:\Program Files (x86)\IBM\Rational\DOORS\9.5\bin\doors.exe" -u "USERNAME" -P "PASSWORD" -p "PROJECT_NAME" -b "addins\user\ExportAllModulesIntoHTML.dxl" -W`
 
 ## Addins library structure
 
 - `user.hlp`: library description (first line is the one-line description). Required by DOORS.
-- `user.idx`: User menu entries, one per line: `<file name without .dxl> <mnemonic><accelerator> <menu label>`. In this repo the second field is two characters: `_` means none, so `_4` is Ctrl+4 and `__` is no shortcut. A line of only hyphens inserts a separator. Scripts not listed here are run manually from the DXL editor.
+- `user.idx`: User menu entries, one per line: `<file name without .dxl> <mnemonic><accelerator> <menu label>`. In this repo the second field is two characters: `_` means none, so `_4` is Ctrl+4 and `__` is no shortcut. A line of only hyphens inserts a separator. A script that is not listed still appears in the menu, after the listed entries and under its bare file name, so list every script: give it a short label that starts with a verb and says what it does, and put it in the group it belongs to (shortcuts, baselines, checks, exports, scripts that modify data).
 - Every script must start with the header DOORS expects: line 1 is a `//` one-line description (shown in the DXL Library window), followed immediately by a `/* ... */` block with the longer description (shown by its Describe button). The repo convention adds an `Author:` line inside that block and a history block:
 
   ```
