@@ -16,6 +16,7 @@
 
 //**********************************  History  ******************************
 // M. Serdar Karaman  2026-12-01  Initial version
+// M. Serdar Karaman  2026-12-11  Concatenations that ended with a number are fixed.
 
 pragma runLim, 0 // disable timeout limit
 
@@ -87,7 +88,7 @@ void checkOutLinks(Object o, bool srcDeleted)
 
     if (srcDeleted)
     {
-      reportLink(o, "deleted object has an out-link to " tgtName " #" tgtAbsno)
+      reportLink(o, "deleted object has an out-link to " tgtName " #" tgtAbsno "")
       continue
     }
 
@@ -134,7 +135,7 @@ void checkInLinks(Object o, bool tgtDeleted)
 
     if (tgtDeleted)
     {
-      reportLink(o, "deleted object has an in-link from " srcName " #" srcAbsno)
+      reportLink(o, "deleted object has an in-link from " srcName " #" srcAbsno "")
       continue
     }
 
