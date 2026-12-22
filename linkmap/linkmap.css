@@ -1,0 +1,52 @@
+:root{color-scheme:dark;--bg:#030b0a;--ink:#e8f7f2;--dim:#96b3aa;--line:#1f4a40;--pane:#071613ed;--acc:#00e0aa}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,Verdana,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-3px}
+canvas.hit{cursor:pointer}
+button,input,a.go{font:inherit;color:inherit;min-height:40px;border:1px solid var(--line);background:#0a1f1ae6;border-radius:8px;padding:0 12px}
+button{cursor:pointer}button:hover{border-color:var(--acc)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+header{position:fixed;left:20px;top:16px;width:min(340px,calc(100% - 40px));pointer-events:none;z-index:2}
+header>*,footer>*{pointer-events:auto}
+h1{font-size:30px;line-height:1.05;margin:0 0 6px;font-weight:650}
+header p{margin:0 0 10px;color:var(--dim);font-size:13px;overflow-wrap:anywhere}
+input{width:100%;font-size:16px}
+.seg{display:flex;margin-top:8px}.seg button{flex:1;padding:0 6px;border-radius:0;margin-left:-1px;font-size:14px}
+.seg button:first-child{border-radius:8px 0 0 8px;margin:0}.seg button:last-child{border-radius:0 8px 8px 0}
+.seg [aria-pressed=true]{background:var(--acc);color:#01211a;border-color:var(--acc);font-weight:650}
+#msg{font-size:14px;color:#ffb38a}
+#res{position:absolute;left:0;right:0;background:var(--pane);border:1px solid var(--line);border-radius:8px;max-height:50vh;overflow:auto;z-index:3}
+#labels button{position:fixed;left:0;top:0;min-height:0;padding:1px 6px;border:0;background:none;font-size:13px;white-space:nowrap;text-shadow:0 0 4px var(--bg),0 0 8px var(--bg)}
+#labels button:hover{background:var(--pane)}
+#tip{position:fixed;left:0;top:0;pointer-events:none;background:var(--pane);border:1px solid var(--line);border-radius:6px;padding:4px 9px;font-size:14px;max-width:280px;overflow-wrap:anywhere;z-index:4}
+footer{position:fixed;left:20px;right:20px;bottom:14px;pointer-events:none}
+#lv{display:flex;flex-wrap:wrap;gap:7px;width:fit-content;max-width:100%}
+#lv button{font-size:13px;display:flex;align-items:center;gap:7px}
+#lv i{width:10px;height:10px;border-radius:50%;background:var(--c);box-shadow:0 0 8px var(--c)}
+#lv [data-l][aria-pressed=false]{opacity:.45;text-decoration:line-through}
+#orph[aria-pressed=true]{background:#ff7a45;color:#1c0a02;border-color:#ff7a45}
+footer p{margin:6px 0 0;font-size:13px;color:var(--dim)}
+aside{position:fixed;right:16px;top:16px;width:370px;max-height:calc(100% - 32px);overflow:auto;background:var(--pane);border:1px solid var(--line);border-radius:12px;padding:16px;z-index:2}
+aside h2{margin:0;font-size:23px;line-height:1.2;padding-right:92px;overflow-wrap:anywhere}
+aside p{margin:8px 0;overflow-wrap:anywhere}
+.path{font-size:13px;color:var(--dim);overflow-wrap:anywhere}
+.tools{position:absolute;right:10px;top:10px}.tools button{width:40px;padding:0;font-size:18px;border-color:transparent;background:none}
+.acts{display:flex;gap:8px;margin:10px 0}.acts>*{flex:1 1 auto;padding:0 8px;white-space:nowrap;display:grid;place-items:center;text-align:center;text-decoration:none;font-size:14px}
+.acts .go{background:var(--acc);color:#01211a;font-weight:650;border:0}
+aside h3{font-size:15px;margin:16px 0 4px;font-weight:650}aside h3 b{font-size:24px;margin-right:6px}
+details{border-top:1px solid var(--line)}
+summary{cursor:pointer;padding:7px 0;font-size:14px;list-style:none;overflow-wrap:anywhere}
+summary::after{content:"";display:block;height:4px;border-radius:2px;margin-top:3px;width:var(--w);background:var(--c);box-shadow:0 0 6px var(--c)}
+summary span{float:right;font-weight:650;margin-left:8px}
+li button{width:100%;text-align:left;background:none;border:0;border-top:1px solid #1f4a4088;border-radius:0;padding:6px 8px;font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+li button:hover{background:#0f2f27}
+ul{list-style:none;margin:0;padding:0}
+li b{color:var(--c)}
+.ends button{min-height:30px;padding:0 8px;margin:0 6px 6px 0;font-size:13px;color:var(--c)}
+[hidden]{display:none!important}
+@media(max-width:760px){h1{font-size:24px}footer p,#ql{display:none!important}
+aside{left:10px;right:10px;bottom:10px;top:auto;width:auto;max-height:50%}
+header{left:12px;top:10px;width:calc(100% - 24px)}header p{margin-bottom:6px}
+footer{left:12px;right:12px;bottom:10px}#lv button{padding:0 8px}body.sel footer,body.sel #cnt{display:none}}
+@media(min-width:761px){body.sel footer{right:400px}}

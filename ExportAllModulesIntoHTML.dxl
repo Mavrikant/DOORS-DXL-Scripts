@@ -2,6 +2,8 @@
 
 /*
   This scipts export all item under the project to a folder as a HTML report.
+  It also exports the links of the modules as an interactive link map, DoorsExport\LinkMap.html. The map
+  shows which objects a requirement affects and which requirements affect an object.
 */
 
 //**********************************  History  ******************************
@@ -16,6 +18,7 @@
 // M. Serdar Karaman       2026-09-28  Large pictures are shown at a medium size and open enlarged on click.
 // M. Serdar Karaman       2026-10-01  List bullets are written as a Unicode character.
 // M. Serdar Karaman       2026-12-11  Footer is redesigned as an information bar with badges.
+// M. Serdar Karaman       2026-12-22  The links are exported as an interactive link map, LinkMap.html.
 
 #include <utils\openModulesMemoryManagement.inc>
 #include <utils\doctools/itfutil.inc>
@@ -23,7 +26,7 @@
 pragma runLim,0 // disable timeout limit
 pragma encoding, "utf-8"
 
-string ScriptVersion = "1.3"
+string ScriptVersion = "1.4"
 
 // Modules that have a view with this name are exported with it, other modules with their default view
 const string EXPORT_VIEW_NAME = "Export"
@@ -34,6 +37,15 @@ const int FLUSH_SIZE = 65536
 // Pictures larger than this are shown smaller in the table and open enlarged when clicked
 const int IMAGE_MAX_WIDTH  = 600
 const int IMAGE_MAX_HEIGHT = 400
+
+// false: only the HTML report is exported, without the link map
+const bool EXPORT_LINK_MAP = true
+// The levels of the link map from top to bottom, as "level name:text,text;level name:text". A module belongs to
+// the first level that has one of its texts in the module name, upper and lower case are the same.
+// Modules that match no level are put on a level named "Other" at the bottom.
+const string LINK_MAP_LEVELS = "System:SYS,SSS;PIDS / ICD:PIDS,ICD;HLR:HLR;LLR:LLR;Test:TEST,TST"
+// Longer texts are cut to this many bytes in the link map
+const int LINK_MAP_TEXT_MAX = 300
 
 Module m = current      // check calling context
 // Built in two statements: DXL would parse getenv("USERPROFILE") "\\..." as getenv("USERPROFILE\\...")
@@ -1416,6 +1428,252 @@ void loadExportView(Module mod)
   }
 }
 
+/************************************
+  LINK MAP
+  DoorsExport\LinkMap.html and DoorsExport\LinkMap\linkmap.css, linkmap.js are copied from the linkmap
+  folder next to this script. The data is written to DoorsExport\LinkMap as one JavaScript file per
+  module for the links and one for the texts, and index.js with the list of the modules.
+************************************/
+Skip mapIndexes  = createString   // full module name -> index in the link map
+Skip mapNames    = create         // index -> full module name
+int  mapIndexCount = 0            // modules with an index: exported modules and modules they link to
+Buffer mapExported = create       // the indexes of the exported modules, each followed by a comma
+string mapDir = exportRoot "\\LinkMap\\"
+bool exportLinkMap = EXPORT_LINK_MAP   // set to false when the folder of the link map cannot be created
+
+int mapIndexOf(string fullModName)
+// RETURNS : the index of the module. A module that is seen for the first time gets the next index.
+{
+  int idx = 0
+  if (find(mapIndexes, fullModName, idx)) return idx
+  idx = mapIndexCount
+  put(mapIndexes, fullModName, idx)
+  put(mapNames, idx, fullModName)
+  mapIndexCount++
+  return idx
+}
+
+void addJsString(Buffer b, string s, int maxLen)
+// DESCRIPTION : Appends s to b as a JavaScript string. It is cut to maxLen bytes, 0 means no limit.
+{
+  int len = length(s)
+  bool isCut = false
+  if ((maxLen > 0) && (len > maxLen))
+  {
+    len = maxLen
+    isCut = true
+    // do not cut a multi-byte UTF-8 character in half
+    while ((len > 0) && (intOf(s[len]) >= 128) && (intOf(s[len]) < 192)) len--
+  }
+
+  b += "\""
+  int i
+  for (i = 0; i < len; i++)
+  {
+    char c = s[i]
+    int code = intOf(c)
+    if (c == '"')
+    {
+      b += "\\\""
+    }
+    else if (c == '\\')
+    {
+      b += "\\\\"
+    }
+    else if ((code >= 0) && (code < 32))
+    {
+      b += " "
+    }
+    else
+    {
+      b += c
+    }
+  }
+  if (isCut) b += "..."
+  b += "\""
+}
+
+bool hasInLink(Object o)
+// DESCRIPTION : The source module references are used because they are returned even if the source module
+//               is not loaded. A Link loop would only see the in-links whose source module is open.
+{
+  bool found = false
+  ModName_ srcRef
+  for srcRef in o<-"*" do
+  {
+    found = true
+    break
+  }
+  return found
+}
+
+void exportLinkData(Module mod, string fullModName)
+// DESCRIPTION : Writes the data of one module for the link map. Exported are the requirements ("Req" is neither
+//               "N" nor empty, or every object that has a text if the module has no "Req" attribute) and
+//               every other object that has a link. Both files have the objects in the same order.
+//   links_<index>.js : [absolute number, ID, flag, [target module index, target absolute number, ...]]
+//                      flag: 0 = not a requirement, 1 = requirement, 2 = derived requirement
+//   texts_<index>.js : text, or the heading if there is no text
+{
+  int modIdx = mapIndexOf(fullModName)
+  string linksPath = mapDir "links_" modIdx ".js"
+  string textsPath = mapDir "texts_" modIdx ".js"
+  Stream linksFile = write(linksPath, CP_UTF8)
+  if (null linksFile)
+  {
+    logError("Cannot write " linksPath)
+    return
+  }
+  Stream textsFile = write(textsPath, CP_UTF8)
+  if (null textsFile)
+  {
+    logError("Cannot write " textsPath)
+    close linksFile
+    return
+  }
+  linksFile << "LM.links(" modIdx ",[\n"
+  textsFile << "LM.texts(" modIdx ",[\n"
+
+  AttrDef adReq = find(mod, "Req")
+  bool hasReq = !null adReq
+  Buffer linksLine = create
+  Buffer textsLine = create
+
+  Object o
+  for o in entire(mod) do
+  {
+    if (isDeleted(o)) continue
+
+    string objText = o."Object Text" ""
+    int reqFlag = 0
+    if (hasReq)
+    {
+      string req = o."Req" ""
+      if (req == "D")
+      {
+        reqFlag = 2
+      }
+      else if ((req != "N") && (req != ""))
+      {
+        reqFlag = 1
+      }
+    }
+    else if (objText != "")
+    {
+      reqFlag = 1
+    }
+
+    int absno = o."Absolute Number"
+    linksLine = "["
+    linksLine += absno ","
+    addJsString(linksLine, identifier(o), 0)
+    linksLine += ","
+    linksLine += reqFlag ",["
+
+    bool hasLink = false
+    Link outLink
+    for outLink in o->"*" do
+    {
+      ModName_ tgtRef = target(outLink)
+      if (null tgtRef) continue
+      if (isDeleted(tgtRef)) continue
+
+      int tgtIndex = mapIndexOf(fullName(tgtRef))
+      int tgtAbsno = targetAbsNo(outLink)
+      linksLine += tgtIndex ","
+      linksLine += tgtAbsno ","
+      hasLink = true
+    }
+    if ((reqFlag == 0) && (!hasLink)) hasLink = hasInLink(o)
+    if ((reqFlag == 0) && (!hasLink)) continue
+
+    linksLine += "]],\n"
+    linksFile << stringOf(linksLine)
+
+    if (objText == "") objText = o."Object Heading" ""
+    textsLine = ""
+    addJsString(textsLine, objText, LINK_MAP_TEXT_MAX)
+    textsLine += ",\n"
+    textsFile << stringOf(textsLine)
+  }
+
+  linksFile << "]);\n"
+  textsFile << "]);\n"
+  close linksFile
+  close textsFile
+  delete linksLine
+  delete textsLine
+  mapExported += modIdx ","
+}
+
+void copyViewerFile(string sourceDir, string fileName, string targetDir)
+// DESCRIPTION : Copies a file of the link map viewer. An older copy in the export folder is replaced.
+{
+  string viewerFile = sourceDir fileName
+  string exportedFile = targetDir fileName
+  if (!fileExists_(viewerFile))
+  {
+    logError("The link map cannot be shown, this file is missing: " viewerFile)
+    return
+  }
+  if (fileExists_(exportedFile)) deleteFile(exportedFile)
+  string err = copyFile(viewerFile, exportedFile)
+  if ((!null err) && (err != "")) logError("Cannot copy " viewerFile ": " err)
+}
+
+void finishLinkMap(string rootName)
+// DESCRIPTION : Writes the list of the modules and copies the viewer. It is called after the last module.
+{
+  string indexPath = mapDir "index.js"
+  Stream indexFile = write(indexPath, CP_UTF8)
+  if (null indexFile)
+  {
+    logError("Cannot write " indexPath)
+    return
+  }
+
+  Date exportDate = today
+  string exportDateText = stringOf(exportDate)
+  Buffer b = create
+  b = "LM.index({root:"
+  addJsString(b, rootName, 0)
+  b += ",date:"
+  addJsString(b, exportDateText, 0)
+  b += ",levels:"
+  addJsString(b, LINK_MAP_LEVELS, 0)
+  if (exportCancelled)
+  {
+    b += ",partial:true"
+  }
+  else
+  {
+    b += ",partial:false"
+  }
+  b += ",\nmodules:[\n"
+  int idx
+  for (idx = 0; idx < mapIndexCount; idx++)
+  {
+    string fullModName = ""
+    find(mapNames, idx, fullModName)
+    addJsString(b, fullModName, 0)
+    b += ",\n"
+  }
+  b += "],\nexported:["
+  b += stringOf(mapExported)
+  b += "]});\n"
+  indexFile << stringOf(b)
+  close indexFile
+  delete b
+
+  // Two statements, see exportRoot
+  string viewerDir = getenv("DOORSHOME")
+  viewerDir = viewerDir "\\lib\\dxl\\addins\\user\\linkmap\\"
+  copyViewerFile(viewerDir, "LinkMap.html", exportRoot "\\")
+  copyViewerFile(viewerDir, "linkmap.css", mapDir)
+  copyViewerFile(viewerDir, "linkmap.js", mapDir)
+  print "Link map: " exportRoot "\\LinkMap.html\n"
+}
+
 void do_export_file(string inModName) {
   expMod                 = null
   usePictures            = false
@@ -1432,6 +1690,8 @@ void do_export_file(string inModName) {
     logError("Cannot open module " inModName)
     return
   }
+
+  if (exportLinkMap) exportLinkData(expMod, inModName)
 
   // A displayed module belongs to the user, so its view is not changed
   if (!isVisible(expMod)) loadExportView(expMod)
@@ -1542,6 +1802,11 @@ if (!makeDirs(exportRoot)) {
   print "ERROR: the export folder cannot be created, the export is stopped\n"
   halt
 }
+if (exportLinkMap && !makeDirs(exportRoot "\\LinkMap")) {
+  logError("The link map is not exported because its folder cannot be created")
+  exportLinkMap = false
+}
+string exportFolderName = fullName(current Folder)
 initNotDisplayedOpenModules()   // modules that are open before the export are not closed by it
 
 if (!isBatch()) {
@@ -1576,6 +1841,7 @@ if (!null progressDB) {
   destroy progressDB
   progressDB = null
 }
+if (exportLinkMap) finishLinkMap(exportFolderName)
 closeNotDisplayedOpenedModules()
 delete skpModules
 

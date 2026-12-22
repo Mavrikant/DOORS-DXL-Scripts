@@ -36,8 +36,7 @@ Every script appears in the **User** menu of a module window. `user.idx` gives e
 | [Export Trace Matrix](#export-trace-matrix) | `ExportTraceMatrix.dxl` | Export traceability matrix to CSV | |
 | [Folder Stats](#folder-stats) | `FolderStats.dxl` | Export folder statistics to CSV | |
 | [Export to JSON](#export-to-json) | `ExportToJSON.dxl` | Export module to JSON | |
-| [Export All Modules into HTML](#export-all-modules-into-html) | `ExportAllModulesIntoHTML.dxl` | Export all modules in folder to HTML | |
-| [Export Link Pyramid](#export-link-pyramid) | `ExportLinkPyramid.dxl` | Export links in folder to 3D pyramid | |
+| [Export All Modules into HTML](#export-all-modules-into-html) | `ExportAllModulesIntoHTML.dxl` | Export folder to HTML report and link map | |
 | [Copy Links](#copy-links) | `CopyLinks.dxl` | Copy links to another object | |
 | [Delete Outlinks on Deleted Objects](#delete-outlinks-on-deleted-objects) | `DeleteOutlinksOnDeletedObjects.dxl` | Delete out-links of deleted objects | |
 | [Purge Deleted Objects](#purge-deleted-objects) | `PurgeDeletedObjects.dxl` | Purge deleted objects permanently | |
@@ -119,24 +118,26 @@ The following batch command can be used with **Task Scheduler** to periodically 
 
 HTML reports can be served using Python's simple HTTP server command: ```python -m http.server 1111```.
 
-#### Export Link Pyramid
+##### Link map
 
-It scans every formal module in the current folder, its subfolders and sub-projects, and writes its objects and links as a 3D pyramid to ```%USERPROFILE%\Desktop\DoorsExport\LinkPyramid.html```. The page is a single file that needs a browser with WebGL, but no internet connection.
+The same export writes ```LinkMap.html``` next to the report: an interactive 3D map of all objects and links, made for impact analysis. Open it in a browser with WebGL 2 (a current Edge, Chrome or Firefox). It works from the disk and over HTTP.
 
-- **Pyramid:** each floor is a level, each strip of a floor a module, each dot an object and each line a link.
-- **Navigation:** drag to rotate, use the wheel to zoom, Shift + drag or the W, A, S, D keys to move. The search box finds an object by its ID or text.
-- **Click an object:** its trace chain is highlighted up to the top and down to the bottom floor, and a panel lists its links. **Open in HTML report** opens the same object in the report of [Export All Modules into HTML](#export-all-modules-into-html). Run that export on the same folder as well, otherwise the link leads to a file that does not exist.
-- **Untraced:** a requirement below the top floor that is not derived (`Req` is not `D`) and has no out-link sticks out of the edge of its floor. The **Untraced** button highlights all of them. The floor `Other` is not checked.
+- **Impact:** the selected object is in the middle, everything that affects it is above it and everything that it affects is below it, one ring per link. Select a top requirement to see what it affects down to the lowest level, or a low-level one to see what affects it from above.
+- **Pyramid:** one floor per level, one strip per module.
+- **Folders:** the folder hierarchy of DOORS as nested circles.
+- **Modules:** one sphere per module, pulled together by the number of links between them.
+
+Click an object, or the name of a module, to select it in any view. The panel counts the affected objects per module and lists them, and limits the analysis to one direction or to 1, 2 or 3 links. **Copy list** copies the whole list so that it can be pasted into Excel. **Open report** opens the object in the HTML report. ```LinkMap.html#HLR_12``` opens the map with that object selected.
+
+- **Direction:** an out-link leads to the upper object, as in the other scripts. A change is followed from the upper object to the objects that link to it.
+- **Levels:** the level of a module is found from its name with the `LINK_MAP_LEVELS` constant at the top of the script. A module that matches no level is put on a level named `Other`.
 - **Exported objects:** the requirements, and every other object that has a link. In a module without a `Req` attribute, every object that has a text counts as a requirement.
-- **Links to modules outside the folder** are listed in the panel but not drawn, so run the script on a folder that contains all levels.
+- **Untraced:** a requirement below the top level that is not derived (`Req` is not `D`) and has no out-link. The level `Other` is not checked.
+- **Links to modules outside the folder** are listed in the panel but not followed, so export a folder that contains all levels.
+- **Files:** the data is in the ```LinkMap``` folder next to the page, two files per module. Copy the page and this folder together. The viewer is copied from the ```linkmap``` folder of this repo, so install that folder too.
+- **Speed:** **Quality: auto** lowers the quality when the graphics card cannot keep up. **Animation** can be turned off.
 
-The floor of a module is found from its name with the `LEVELS` constant at the top of the script. Change it if your modules are named differently. A module that matches no floor is put on a floor named `Other` at the bottom.
-
-```
-System:SYS,SSS;PIDS / ICD:PIDS,ICD;HLR:HLR;LLR:LLR;Test:TEST,TST
-```
-
-It shows a progress window with a **Cancel** button and can also be run in batch mode.
+Set `EXPORT_LINK_MAP` to `false` to export only the report.
 
 #### Export to JSON
 
