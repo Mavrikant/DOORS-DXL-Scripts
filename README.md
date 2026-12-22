@@ -135,6 +135,7 @@ The left panel lists the levels, which can be hidden, and the modules. Click an 
 - **Untraced:** a requirement below the top level that is not derived (`Req` is not `D`) and has no out-link. The level `Other` is not checked.
 - **Links to modules outside the folder** are listed in the panel but not followed, so export a folder that contains all levels.
 - **Files:** the data is in the ```LinkMap``` folder next to the page, two files per module. Copy the page and this folder together. The viewer is copied from the ```linkmap``` folder of this repo, so install that folder too.
+- **Opening screen:** an animation shows the loading progress for about 3 seconds. A click or any key skips it. It is not animated when the system asks for less motion.
 - **Speed:** **Quality: auto** lowers the quality when the graphics card cannot keep up. **Animation** can be turned off.
 
 Set `EXPORT_LINK_MAP` to `false` to export only the report.

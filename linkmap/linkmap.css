@@ -68,8 +68,36 @@ li button:hover{background:var(--p3)}li b{font:13px var(--mono);color:var(--c);d
 #tip{position:fixed;left:0;top:0;pointer-events:none;background:var(--p3);border:1px solid #5f6b7c;border-radius:2px;padding:5px 9px;font-size:13px;max-width:280px;overflow-wrap:anywhere;z-index:4}
 footer{position:fixed;inset:auto 0 0;height:var(--bot);display:flex;align-items:center;gap:16px;padding:0 12px;background:var(--p1);border-top:1px solid var(--line);font-size:13px;color:var(--dim);z-index:3;white-space:nowrap}
 #cnt{overflow:hidden;text-overflow:ellipsis}#msg{color:#fbb360}
+.by{white-space:nowrap}.by a{color:var(--acc2);text-decoration:none}.by a:hover{text-decoration:underline}footer .by{margin-left:auto}body.sel footer .by{margin-left:0}
 #key{margin-left:auto;display:none;align-items:center;gap:6px}body.sel #key{display:flex}
 #key i{width:16px;height:2px;margin-left:10px}#key .up{background:var(--up)}#key .dn{background:var(--dn)}
+
+/* Opening screen. Only transform and opacity are animated, so it keeps moving while the page is busy with the data */
+#intro{position:fixed;inset:0;z-index:9;display:grid;justify-items:center;align-content:center;gap:14px;background:var(--bg) radial-gradient(#abb3bf26 1px,transparent 1.5px) center/26px 26px;cursor:pointer}
+#intro strong{font-size:34px;font-weight:600;letter-spacing:-.5px;animation:rise .7s .9s both}
+#stage{font-size:14px;color:var(--dim);min-height:20px;font-variant-numeric:tabular-nums;animation:rise .7s 1.05s both;padding:0 20px;text-align:center}
+#intro .by{position:absolute;bottom:32px;font-size:16px;color:var(--dim);animation:rise .7s 1.3s both}#intro .by a{font-weight:600;padding:8px 2px}
+#bar{width:260px;height:3px;background:var(--p3);overflow:hidden;animation:rise .7s 1s both}
+#bar i{display:block;height:100%;background:var(--acc2);transform:scaleX(0);transform-origin:0 0;transition:transform .35s}
+#tower{position:relative;width:320px;height:396px}
+#tower div,#tower s{position:absolute;left:50%}
+#tower div{top:var(--y);animation:drop .8s cubic-bezier(.2,.9,.25,1) both;animation-delay:var(--t)}
+#tower div::before{content:"";position:absolute;width:var(--w);height:var(--w);margin:calc(var(--w)/-2);transform:scaleY(.42) rotate(45deg);border:2px solid var(--c);
+background:radial-gradient(var(--c) 1.6px,transparent 2.1px) center/13px 13px,color-mix(in srgb,var(--c) 14%,#111418cc)}
+#tower s{top:var(--y);width:1.5px;height:var(--h);margin-left:var(--x);background:linear-gradient(#ffffff10,var(--c));transform-origin:0 0;transform:rotate(var(--a)) scaleY(0);animation:grow .45s var(--t) ease-out forwards,beat 1.4s calc(var(--t) + .5s) ease-in-out infinite alternate}
+#intro.out{pointer-events:none;animation:fade .6s .15s forwards}
+#intro.out #tower{animation:burst .75s cubic-bezier(.5,0,.8,.4) forwards}
+#intro.out>:not(#tower){transition:opacity .25s;opacity:0;animation:none}
+@keyframes drop{from{opacity:0;transform:translateY(-130px)}}
+@keyframes grow{to{transform:rotate(var(--a)) scaleY(1)}}
+@keyframes beat{to{opacity:.35}}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+@keyframes fade{to{opacity:0}}
+@keyframes burst{to{transform:scale(2.6);opacity:0}}
+@media(max-height:760px){#tower{zoom:.75}}
+@media(max-height:560px){#tower{zoom:.5}#intro .by{bottom:12px}}
+@media(prefers-reduced-motion:reduce){#intro,#intro *{animation:none!important;transition:none!important}#tower s{transform:rotate(var(--a))}}
+
 @media(max-width:1180px){#opts #hm,#opts #ql{display:none}}
 @media(max-width:900px){h1{display:none}#side{display:none}}
 @media(max-width:760px){:root{--top:88px}

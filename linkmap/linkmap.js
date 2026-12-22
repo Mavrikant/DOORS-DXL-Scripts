@@ -7,11 +7,24 @@ const LM={index(d){D=d},links(i,a){LINKS[i]=a},texts(i,a){if(app)app.texts(i,a)}
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),nf=n=>n.toLocaleString();
 const load=src=>new Promise(done=>{const s=document.createElement('script');s.src=DIR+src;s.onload=()=>{s.remove();done(true)};s.onerror=()=>{s.remove();done(false)};document.head.append(s)});
 async function loadAll(names,at,step){let k=0,bad=0;await Promise.all(Array.from({length:at},async()=>{while(k<names.length){const n=names[k++];if(!await load(n))bad++;if(step)step(k)}}));return bad}
+// ---------- Opening screen ----------
+// Shows the progress and stays for at least 2.8 s, unless it is clicked, a key is pressed or the system asks for less motion
+const intro=(()=>{const el=$('intro'),y=[30,98,172,250,332],w=[44,84,124,164,204],c=['#f6f7f9','#fbd065','#13c9ba','#8abbff','#bdadff'];let skip,h='';
+ for(let i=4;i>=0;i--){h+='<div style="--y:'+y[i]+'px;--w:'+w[i]+'px;--c:'+c[i]+';--t:'+(.1+(4-i)*.13)+'s"></div>'; // the lowest floor first, so that the upper ones cover it
+  if(i)for(let k=0,n=i+2;k<n;k++){const f=(k+.5)/n-.5,a=f*w[i-1]*1.1,b=f*w[i]*1.25,d=y[i]-y[i-1];
+   h+='<s style="--y:'+y[i-1]+'px;--x:'+a+'px;--h:'+Math.hypot(b-a,d)+'px;--a:'+Math.atan2(a-b,d)+'rad;--c:'+c[i]+';--t:'+(.75+i*.12+k*.03)+'s"></s>'}}
+ $('tower').innerHTML=h;
+ const wait=matchMedia('(prefers-reduced-motion:reduce)').matches?Promise.resolve():Promise.race([new Promise(r=>setTimeout(r,2800)),new Promise(r=>skip=r)]);
+ el.onclick=e=>{if(!e.target.closest('a')&&skip)skip()};const key=e=>{if(skip&&e.key!=='Tab'&&!(e.target.closest&&e.target.closest('a')))skip()};addEventListener('keydown',key);
+ return{step(part,text){$('bar').firstChild.style.transform='scaleX('+part+')';$('stage').textContent=text},
+  async end(){await wait;removeEventListener('keydown',key);el.classList.add('out');setTimeout(()=>el.remove(),800)}}})();
 (async()=>{
- if(!await load('index.js')||!D){$('cnt').textContent='There is no link data. Run "Export all modules in folder to HTML" in DOORS first.';return}
+ if(!await load('index.js')||!D){$('cnt').textContent='There is no link data. Run "Export all modules in folder to HTML" in DOORS first.';intro.end();return}
  const n=D.exported.length;
- failed=await loadAll(D.exported.map(i=>'links_'+i+'.js'),8,k=>$('cnt').textContent='Loading the links of module '+k+' of '+n+'...');
- app=start();
+ failed=await loadAll(D.exported.map(i=>'links_'+i+'.js'),8,k=>intro.step(k/n*.9,'Loading module '+k+' of '+n));
+ intro.step(.95,'Building the map');await new Promise(r=>setTimeout(r,30)); // lets the browser show the text first
+ try{app=start()}catch(e){intro.end();throw e}
+ intro.step(1,app?nf(app.n)+' objects, '+nf(app.links)+' links':'');intro.end().then(()=>app&&app.enter());
  if(app)loadAll(D.exported.map(i=>'texts_'+i+'.js'),3); // the texts are only needed for reading and searching, so they come last
 })();
 
@@ -335,4 +348,5 @@ size();setView('pyramid');cam.d=goal.d;
 // LinkMap.html#HLR_12 opens the page with that object selected
 {let h='';try{h=decodeURIComponent(location.hash.slice(1))}catch(e){}const r=h?search(h,1):[];if(r.length&&ID(r[0]).toUpperCase()===h.toUpperCase())go(r[0])}
 requestAnimationFrame(loop);
-return{texts(idx,a){const m=MODS.find(m=>m.idx===idx);if(!m)return;for(let k=0;k<m.n;k++)TXT[m.first+k]=a[k]||'';if(sel&&M_[sel.seeds[0]]===m.i)panel()}}}
+// the camera comes closer when the opening screen goes
+return{n:N,links:E,enter(){if(!still&&!sel)cam.d=goal.d*2.4},texts(idx,a){const m=MODS.find(m=>m.idx===idx);if(!m)return;for(let k=0;k<m.n;k++)TXT[m.first+k]=a[k]||'';if(sel&&M_[sel.seeds[0]]===m.i)panel()}}}
