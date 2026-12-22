@@ -37,6 +37,7 @@ Every script appears in the **User** menu of a module window. `user.idx` gives e
 | [Folder Stats](#folder-stats) | `FolderStats.dxl` | Export folder statistics to CSV | |
 | [Export to JSON](#export-to-json) | `ExportToJSON.dxl` | Export module to JSON | |
 | [Export All Modules into HTML](#export-all-modules-into-html) | `ExportAllModulesIntoHTML.dxl` | Export all modules in folder to HTML | |
+| [Export Link Pyramid](#export-link-pyramid) | `ExportLinkPyramid.dxl` | Export links in folder to 3D pyramid | |
 | [Copy Links](#copy-links) | `CopyLinks.dxl` | Copy links to another object | |
 | [Delete Outlinks on Deleted Objects](#delete-outlinks-on-deleted-objects) | `DeleteOutlinksOnDeletedObjects.dxl` | Delete out-links of deleted objects | |
 | [Purge Deleted Objects](#purge-deleted-objects) | `PurgeDeletedObjects.dxl` | Purge deleted objects permanently | |
@@ -117,6 +118,25 @@ The following batch command can be used with **Task Scheduler** to periodically 
 ```"C:\Program Files (x86)\IBM\Rational\DOORS\9.5\bin\doors.exe" -u "USERNAME" -P "PASSWORD" -p "PROJECT_NAME" -b "addins\user\ExportAllModulesIntoHTML.dxl" -W```
 
 HTML reports can be served using Python's simple HTTP server command: ```python -m http.server 1111```.
+
+#### Export Link Pyramid
+
+It scans every formal module in the current folder, its subfolders and sub-projects, and writes its objects and links as a 3D pyramid to ```%USERPROFILE%\Desktop\DoorsExport\LinkPyramid.html```. The page is a single file that needs a browser with WebGL, but no internet connection.
+
+- **Pyramid:** each floor is a level, each strip of a floor a module, each dot an object and each line a link.
+- **Navigation:** drag to rotate, use the wheel to zoom, Shift + drag or the W, A, S, D keys to move. The search box finds an object by its ID or text.
+- **Click an object:** its trace chain is highlighted up to the top and down to the bottom floor, and a panel lists its links. **Open in HTML report** opens the same object in the report of [Export All Modules into HTML](#export-all-modules-into-html). Run that export on the same folder as well, otherwise the link leads to a file that does not exist.
+- **Untraced:** a requirement below the top floor that is not derived (`Req` is not `D`) and has no out-link sticks out of the edge of its floor. The **Untraced** button highlights all of them. The floor `Other` is not checked.
+- **Exported objects:** the requirements, and every other object that has a link. In a module without a `Req` attribute, every object that has a text counts as a requirement.
+- **Links to modules outside the folder** are listed in the panel but not drawn, so run the script on a folder that contains all levels.
+
+The floor of a module is found from its name with the `LEVELS` constant at the top of the script. Change it if your modules are named differently. A module that matches no floor is put on a floor named `Other` at the bottom.
+
+```
+System:SYS,SSS;PIDS / ICD:PIDS,ICD;HLR:HLR;LLR:LLR;Test:TEST,TST
+```
+
+It shows a progress window with a **Cancel** button and can also be run in batch mode.
 
 #### Export to JSON
 

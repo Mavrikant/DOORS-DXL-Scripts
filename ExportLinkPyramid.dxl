@@ -1,0 +1,613 @@
+// Export the objects and links of the current folder to a 3D pyramid in HTML
+/*
+  Export the objects and links of the current folder to a 3D pyramid in HTML
+
+  It scans every formal module in the current folder, its sub-folders and sub-projects and writes one
+  page to %USERPROFILE%\Desktop\DoorsExport\LinkPyramid.html. Each floor of the pyramid is a level
+  (System, PIDS / ICD, HLR, LLR, Test), each strip of a floor a module, each dot an object and each
+  line a link. A click on an object shows its trace chain and a link to the same object in the report
+  of ExportAllModulesIntoHTML.dxl, which has to be exported to the same folder.
+  The level of a module is found from its name, see LEVELS below.
+  Exported are the requirements ("Req" is neither "N" nor empty, or every object that has a text if the
+  module has no "Req" attribute) and every other object that has a link.
+  The page is one file that needs a browser with WebGL but no internet connection. Nothing is modified
+  in DOORS. It can be run in batch mode.
+  Author: M. Serdar Karaman
+*/
+
+//**********************************  History  ******************************
+// M. Serdar Karaman  2026-12-22  Initial version
+
+pragma runLim, 0 // disable timeout limit
+
+// The floors of the pyramid from top to bottom, as "floor name:text,text;floor name:text". A module is put
+// on the first floor that has one of its texts in the module name, upper and lower case are the same.
+// Modules that match no floor are put on a floor named "Other" at the bottom.
+const string LEVELS = "System:SYS,SSS;PIDS / ICD:PIDS,ICD;HLR:HLR;LLR:LLR;Test:TEST,TST"
+// Longer texts are cut to this many bytes
+const int TEXT_MAX = 160
+// The progress window is updated once in this many objects
+const int PROGRESS_STEP = 200
+const string PAGE_FILE_NAME = "LinkPyramid.html"
+
+// Built in two statements: DXL would parse getenv("USERPROFILE") "\\..." as getenv("USERPROFILE\\...")
+string exportRoot = getenv("USERPROFILE")
+exportRoot = exportRoot "\\Desktop\\DoorsExport"
+
+DB   progressDB      = null   // progress window, null in batch mode
+bool exportCancelled = false
+Stream pageFile
+
+Skip modIndexes = createString   // full module name -> index in the page
+Skip modNames   = create         // index in the page -> full module name
+
+int moduleCount = 0   // formal modules found in the folder
+int indexCount  = 0   // modules with an index: those of the folder first, then other link targets
+int objectCount = 0   // objects written
+int linkCount   = 0   // out-links written
+
+void logError(string msg)
+// DESCRIPTION : Errors are printed instead of shown in a dialog box, so a batch run never waits for a click.
+{
+  print "ERROR: " msg "\n"
+}
+
+bool progressCheck(string msg)
+// DESCRIPTION : Shows msg in the progress window. Updating the window also keeps DOORS responsive.
+// RETURNS : true if the user has clicked Cancel
+{
+  if (null progressDB) return false
+  progressMessage(msg)
+  if (progressCancelled()) exportCancelled = true
+  return exportCancelled
+}
+
+bool dirExists(string dirPath)
+{
+  Stat st = create dirPath
+  if (null st) return false
+  bool isDir = directory st
+  delete st
+  return isDir
+}
+
+void createDir(string dirPath)
+// DESCRIPTION : mkdir halts the script when it fails, so its error is trapped and logged instead.
+{
+  noError()
+  mkdir(dirPath)
+  string err = lastError()
+  if (!null err) logError("Cannot create folder " dirPath ": " err)
+}
+
+bool makeDirs(string dirPath)
+// DESCRIPTION : Creates dirPath and its missing parent directories, from the top down.
+// RETURNS : true if dirPath exists afterwards
+{
+  if (null dirPath) return false
+  int i
+  for (i = 1; i < length(dirPath); i++)
+  {
+    // "C:\" is a drive, not a directory
+    if ((dirPath[i] == '\\') && (dirPath[i-1] != ':'))
+    {
+      string parentDir = dirPath[0:i-1]
+      if (!dirExists(parentDir)) createDir(parentDir)
+    }
+  }
+  if (!dirExists(dirPath)) createDir(dirPath)
+  return dirExists(dirPath)
+}
+
+int moduleIndex(string modName)
+// RETURNS : the index of the module in the page. A module that is seen for the first time gets the next index.
+{
+  int idx = 0
+  if (find(modIndexes, modName, idx)) return idx
+  idx = indexCount
+  put(modIndexes, modName, idx)
+  put(modNames, idx, modName)
+  indexCount++
+  return idx
+}
+
+void addString(Buffer b, string s, int maxLen)
+// DESCRIPTION : Appends s to b as a JavaScript string that is safe inside a <script> element.
+//               It is cut to maxLen bytes, 0 means no limit.
+{
+  int len = length(s)
+  bool isCut = false
+  if (maxLen > 0 && len > maxLen)
+  {
+    len = maxLen
+    isCut = true
+    // do not cut a multi-byte UTF-8 character in half
+    while (len > 0 && intOf(s[len]) >= 128 && intOf(s[len]) < 192) len--
+  }
+
+  b += "\""
+  int i
+  for (i = 0; i < len; i++)
+  {
+    char c = s[i]
+    int code = intOf(c)
+    if (c == '"')
+    {
+      b += "\\\""
+    }
+    else if (c == '\\')
+    {
+      b += "\\\\"
+    }
+    else if (c == '<')
+    {
+      b += "\\x3c"
+    }
+    else if (code >= 0 && code < 32)
+    {
+      b += " "
+    }
+    else
+    {
+      b += c
+    }
+  }
+  if (isCut) b += "..."
+  b += "\""
+}
+
+bool hasInLink(Object o)
+// DESCRIPTION : The source module references are used because they are returned even if the source module
+//               is not loaded. A Link loop would only see the in-links whose source module is open.
+{
+  bool found = false
+  ModName_ srcRef
+  for srcRef in o<-"*" do
+  {
+    found = true
+    break
+  }
+  return found
+}
+
+void exportObject(Object o, bool hasReq, Buffer b)
+// DESCRIPTION : Writes o as [absolute number, ID, text, flag, [target module index, target absolute number, ...]].
+//               flag: 0 = not a requirement, 1 = requirement, 2 = derived requirement
+{
+  string objText = o."Object Text" ""
+  int flag = 0
+  if (hasReq)
+  {
+    string req = o."Req" ""
+    if (req == "D")
+    {
+      flag = 2
+    }
+    else if (req != "N" && req != "")
+    {
+      flag = 1
+    }
+  }
+  else if (objText != "")
+  {
+    flag = 1
+  }
+
+  Buffer targets = create
+  int targetCount = 0
+  Link outLink
+  for outLink in o->"*" do
+  {
+    ModName_ tgtRef = target(outLink)
+    if (null tgtRef) continue
+    if (isDeleted(tgtRef)) continue
+
+    int tgtIndex = moduleIndex(fullName(tgtRef))
+    int tgtAbsno = targetAbsNo(outLink)
+    targets += tgtIndex ","
+    targets += tgtAbsno ","
+    targetCount++
+  }
+
+  bool isExported = ((flag > 0) || (targetCount > 0))
+  if (!isExported) isExported = hasInLink(o)
+
+  if (isExported)
+  {
+    if (objText == "") objText = o."Object Heading" ""
+    int absno = o."Absolute Number"
+    b = "["
+    b += absno ","
+    addString(b, identifier(o), 0)
+    b += ","
+    addString(b, objText, TEXT_MAX)
+    b += ","
+    b += flag ",["
+    b += stringOf(targets)
+    b += "]],\n"
+    pageFile << stringOf(b)
+    objectCount++
+    linkCount += targetCount
+  }
+  delete targets
+}
+
+void exportModule(string modName, Buffer b)
+{
+  ModName_ modRef = module(modName)
+  bool wasOpen = open(modRef)
+
+  Module mod = read(modName, false)
+  if (null mod)
+  {
+    logError("Cannot open module " modName)
+    return
+  }
+
+  AttrDef adReq = find(mod, "Req")
+  bool hasReq = !null adReq
+
+  int modIdx = moduleIndex(modName)
+  b = "D.m.push(["
+  b += modIdx ","
+  addString(b, modName, 0)
+  b += ",[\n"
+  pageFile << stringOf(b)
+
+  int seenCount = 0
+  Object o
+  for o in entire(mod) do
+  {
+    seenCount++
+    if (seenCount % PROGRESS_STEP == 0)
+    {
+      if (progressCheck(modName " (" seenCount " objects)")) break
+    }
+    if (isDeleted(o)) continue
+    exportObject(o, hasReq, b)
+  }
+  pageFile << "]]);\n"
+
+  // A module that was already open belongs to the user and stays open
+  if (!wasOpen) close(mod, false)
+}
+
+void collectModules(Folder f, Skip skpModules)
+// DESCRIPTION : Collects the formal modules below f, including those in sub-folders and sub-projects.
+{
+  if (null f) return
+
+  Item itm
+  for itm in f do
+  {
+    if (null itm) continue
+    if (isDeleted(itm)) continue
+
+    string itemType = type(itm)
+    if (itemType == "Folder" || itemType == "Project")
+    {
+      collectModules(folder(fullName(itm)), skpModules)
+    }
+    else if (itemType == "Formal")
+    {
+      string itemName = fullName(itm)
+      put(skpModules, moduleCount, itemName)
+      moduleIndex(itemName)
+      moduleCount++
+    }
+  }
+}
+
+void writePageStart()
+// DESCRIPTION : Writes the page up to the data.
+{
+  pageFile << "<!DOCTYPE html>\n"
+  pageFile << "<html lang=\"en\"><head><meta charset=\"utf-8\">\n"
+  pageFile << "<title>DOORS link pyramid</title>\n"
+  pageFile << "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n"
+  pageFile << "<style>\n"
+  pageFile << ":root{color-scheme:dark;--bg:#06110e;--ink:#eaf5f1;--dim:#9db5ad;--line:#2c4d43;--pane:#0c1c18f2;--acc:#00d4a0}\n"
+  pageFile << "*{box-sizing:border-box;min-width:0}\n"
+  pageFile << "html,body{height:100%}\n"
+  pageFile << "body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 \"Segoe UI\",system-ui,Verdana,sans-serif;overflow:hidden}\n"
+  pageFile << "canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-3px}\n"
+  pageFile << "canvas.hit{cursor:pointer}\n"
+  pageFile << "button,input,a.go{font:inherit;color:inherit;min-height:44px;border:1px solid var(--line);background:#0f231ee6;border-radius:8px;padding:0 14px}\n"
+  pageFile << "button{cursor:pointer}button:hover{border-color:var(--acc)}\n"
+  pageFile << ":focus-visible{outline:2px solid var(--acc);outline-offset:2px}\n"
+  pageFile << "header{position:fixed;left:20px;top:16px;width:min(330px,calc(100% - 40px));pointer-events:none}\n"
+  pageFile << "header>*,footer>*{pointer-events:auto}\n"
+  pageFile << "h1{font-size:32px;line-height:1.05;margin:0 0 6px;font-weight:650}\n"
+  pageFile << "header p{margin:0 0 12px;color:var(--dim);font-size:14px;overflow-wrap:anywhere}\n"
+  pageFile << "input{width:100%}\n"
+  pageFile << "#msg{font-size:14px;color:#ffb38a;margin:4px 0 0}\n"
+  pageFile << "#labels span{position:fixed;left:0;top:0;pointer-events:none;font-size:13px;white-space:nowrap;text-shadow:0 0 4px var(--bg),0 0 8px var(--bg)}\n"
+  pageFile << "#tip{position:fixed;left:0;top:0;pointer-events:none;background:var(--pane);border:1px solid var(--line);border-radius:6px;padding:4px 9px;font-size:14px;max-width:280px;overflow-wrap:anywhere}\n"
+  pageFile << "footer{position:fixed;left:20px;right:20px;bottom:16px;pointer-events:none}\n"
+  pageFile << "#lv{display:flex;flex-wrap:wrap;gap:8px}\n"
+  pageFile << "#lv button{font-size:14px;display:flex;align-items:center;gap:8px;padding:0 12px}\n"
+  pageFile << "#lv i{width:11px;height:11px;border-radius:50%;background:var(--c)}\n"
+  pageFile << "#lv [data-l][aria-pressed=false]{opacity:.45;text-decoration:line-through}\n"
+  pageFile << "#orph[aria-pressed=true]{background:#ff7a45;color:#1c0a02;border-color:#ff7a45}\n"
+  pageFile << "footer p{margin:6px 0 0;font-size:13px;color:var(--dim)}\n"
+  pageFile << "aside{position:fixed;right:16px;top:16px;width:350px;max-height:calc(100% - 32px);overflow:auto;background:var(--pane);border:1px solid var(--line);border-radius:12px;padding:18px}\n"
+  pageFile << "aside h2{margin:0;font-size:24px;line-height:1.2;padding-right:48px;overflow-wrap:anywhere}\n"
+  pageFile << "aside p{margin:8px 0;overflow-wrap:anywhere}\n"
+  pageFile << ".path{font-size:13px;color:var(--dim);overflow-wrap:anywhere}\n"
+  pageFile << ".x{position:absolute;right:10px;top:10px;width:44px;padding:0;font-size:20px;border-color:transparent;background:none}\n"
+  pageFile << "a.go{display:grid;place-items:center;background:var(--acc);color:#02201a;font-weight:650;border:0;margin:6px 0 4px;text-decoration:none}\n"
+  pageFile << "aside h3{font-size:14px;margin:14px 0 4px;color:var(--dim);font-weight:600}\n"
+  pageFile << "aside li button{width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);border-radius:0;padding:6px 0;font-size:14px;line-height:1.35;overflow-wrap:anywhere}\n"
+  pageFile << "ul{list-style:none;margin:0;padding:0}\n"
+  pageFile << "aside b{color:var(--c)}\n"
+  pageFile << "[hidden]{display:none!important}\n"
+  pageFile << "@media(max-width:760px){h1{font-size:26px}footer p{display:none}\n"
+  pageFile << "aside{left:10px;right:10px;bottom:10px;top:auto;width:auto;max-height:52%}\n"
+  pageFile << "header{left:12px;top:10px;width:calc(100% - 24px)}header p{font-size:13px;margin-bottom:8px}\n"
+  pageFile << "footer{left:12px;right:12px;bottom:10px}#lv{gap:6px}#lv button{padding:0 9px;font-size:13px}body.sel footer{display:none}}\n"
+  pageFile << "</style></head><body>\n"
+  pageFile << "<canvas id=\"cv\" tabindex=\"0\" aria-label=\"Three-dimensional pyramid of the DOORS objects and their links\"></canvas>\n"
+  pageFile << "<div id=\"labels\"></div>\n"
+  pageFile << "<header><h1>DOORS link pyramid</h1><p id=\"cnt\"></p>\n"
+  pageFile << "<input id=\"q\" type=\"search\" placeholder=\"Search by ID or text\" aria-label=\"Search by ID or text\" autocomplete=\"off\"><div id=\"msg\" role=\"status\"></div></header>\n"
+  pageFile << "<footer><div id=\"lv\"></div>\n"
+  pageFile << "<p>Each floor is a level, each strip a module, each dot an object. Untraced requirements stick out of the edge of their floor.</p>\n"
+  pageFile << "<p>Drag: rotate. Wheel: zoom. Shift + drag or WASD: move. Click an object: its trace chain.</p></footer>\n"
+  pageFile << "<aside id=\"pn\" hidden></aside><div id=\"tip\" hidden></div>\n"
+}
+
+void writePageEnd()
+// DESCRIPTION : Writes the code that draws the data, which is in the object D.
+{
+  pageFile << "<script>\n"
+  pageFile << "{\n"
+  pageFile << "const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>\"']/g,c=>'&#'+c.charCodeAt(0)+';'),nf=n=>n.toLocaleString();\n"
+  pageFile << "// ---------- Data ----------\n"
+  pageFile << "// D.levels: \"name:text,text;...\"  D.m: [index, path, [[absolute number, ID, text, flag, [target module index, target number, ...]]]]\n"
+  pageFile << "// flag: 0 not a requirement, 1 requirement, 2 derived requirement\n"
+  pageFile << "const PAL=['#ffffff','#ffd84d','#00d4a0','#4fa8ff','#ff8fc7','#c9a2ff','#ff9d5c','#9be15d'];\n"
+  pageFile << "const DEF=D.levels.split(';').map(s=>{const p=s.split(':');return[p[0].trim(),(p[1]||'').split(',').map(t=>t.trim().toUpperCase()).filter(Boolean)]});\n"
+  pageFile << "DEF.push(['Other',[]]);const OTHER=DEF.length-1;\n"
+  pageFile << "const N=[],key=new Map;\n"
+  pageFile << "let MODS=D.m.filter(m=>m[2].length).map(([idx,path,objs])=>{const name=path.split('/').pop(),up=name.toUpperCase();\n"
+  pageFile << " let d=DEF.findIndex(l=>l[1].some(t=>up.includes(t)));if(d<0)d=OTHER;return{idx,path,name,d,objs,n:objs.length}});\n"
+  pageFile << "const used=[...new Set(MODS.map(m=>m.d))].sort((a,b)=>a-b),LV=used.map((d,i)=>[DEF[d][0],PAL[i%PAL.length]]);\n"
+  pageFile << "MODS.forEach((m,mi)=>{m.lv=used.indexOf(m.d);m.first=N.length;\n"
+  pageFile << " m.objs.forEach(([abs,id,text,flag,to])=>{key.set(m.idx+':'+abs,N.length);N.push({i:N.length,m:mi,abs,id,text,flag,to,out:[],in:[],ext:[],orphan:false,p:null})});m.objs=null});\n"
+  pageFile << "const read=new Set(D.m.map(m=>m[0])),E=[];\n"
+  pageFile << "N.forEach(o=>{for(let k=0;k<o.to.length;k+=2){const t=key.get(o.to[k]+':'+o.to[k+1]);\n"
+  pageFile << "  if(t!==undefined){if(t!==o.i&&!o.out.includes(t)){o.out.push(t);N[t].in.push(o.i);E.push([o.i,t])}}\n"
+  pageFile << "  else if(!read.has(o.to[k]))o.ext.push(D.names[o.to[k]]+' #'+o.to[k+1])} // a missing object of an exported module is a deleted one\n"
+  pageFile << " const m=MODS[o.m];o.orphan=o.flag===1&&m.lv>0&&m.d!==OTHER&&!o.out.length&&!o.ext.length});\n"
+  pageFile << "const OR=N.filter(o=>o.orphan).length;\n"
+  pageFile << "$('cnt').textContent=D.root+', '+D.date+'. '+nf(N.length)+' objects, '+nf(E.length)+' links, '+MODS.length+' modules.'+(D.partial?' The export was cancelled, so it is incomplete.':'');\n"
+  pageFile << "// ExportAllModulesIntoHTML writes <folder path>/<module>.html with an anchor X<Absolute Number> for every object\n"
+  pageFile << "const href=o=>MODS[o.m].path.split('/').filter(Boolean).map(encodeURIComponent).join('/')+'.html#X'+o.abs;\n"
+  pageFile << "\n"
+  pageFile << "// ---------- Pyramid: one square floor per level, one strip per module, document order from back to front ----------\n"
+  pageFile << "const nl=LV.length,LY=LV.map((l,v)=>nl>1?29-59*v/(nl-1):0),SD=LV.map((l,v)=>nl>1?13+67*v/(nl-1):50),guide=[],text=[],few=[];\n"
+  pageFile << "let gapMin=9;\n"
+  pageFile << "LV.forEach((l,v)=>{const ms=MODS.filter(m=>m.lv===v),tot=ms.reduce((a,m)=>a+m.n,0),sd=SD[v],h=sd/2,y=LY[v];\n"
+  pageFile << " // Order the modules of a floor by the place of the modules they link to, so that fewer links cross\n"
+  pageFile << " ms.forEach(m=>{let s=0,c=0;for(let k=0;k<m.n;k++)for(const t of N[m.first+k].out){const q=MODS[N[t].m];if(q.lv<v&&q.x!==undefined){s+=q.x/SD[q.lv];c++}}m.b=c?s/c:0});\n"
+  pageFile << " ms.sort((a,b)=>a.b-b.b);\n"
+  pageFile << " const q=[[-h,-h],[h,-h],[h,h],[-h,h]];q.forEach((a,i)=>{const b=q[(i+1)%4];guide.push([v,[a[0],y,a[1]],[b[0],y,b[1]]])});\n"
+  pageFile << " few.push([l[0],v,[-h,y,h]]);let x=-h;\n"
+  pageFile << " ms.forEach((m,j)=>{const w=sd*m.n/tot,cols=Math.max(1,Math.round(Math.sqrt(m.n*w/sd))),rows=Math.ceil(m.n/cols);\n"
+  pageFile << "  if(j)guide.push([v,[x,y,-h],[x,y,h]]);\n"
+  pageFile << "  gapMin=Math.min(gapMin,Math.max(w/cols,sd/rows));\n"
+  pageFile << "  for(let k=0;k<m.n;k++){const o=N[m.first+k],z=(Math.floor(k/cols)+.5)/rows*sd-h;o.p=[x+(k%cols+.5)/cols*w,y,o.orphan?(z<0?-1:1)*(h+4):z]}\n"
+  pageFile << "  m.x=x+w/2;text.push([m.name,v,[m.x,y-1,h+1],m.n]);x+=w})});\n"
+  pageFile << "text.sort((a,b)=>b[3]-a[3]);\n"
+  pageFile << "const DOT=Math.max(.22,Math.min(.88,gapMin*.65));\n"
+  pageFile << "\n"
+  pageFile << "// ---------- WebGL ----------\n"
+  pageFile << "const cv=$('cv'),gl=cv.getContext('webgl',{antialias:true,alpha:false});\n"
+  pageFile << "if(!gl)$('msg').textContent='WebGL is disabled in this browser, the pyramid cannot be drawn.';\n"
+  pageFile << "const COL=LV.map(l=>[1,3,5].map(i=>parseInt(l[1].slice(i,i+2),16)/255));\n"
+  pageFile << "let PP,LP,bp,bc,lp,lc,gp,gc,gn=0;\n"
+  pageFile << "const up=(b,a)=>{gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,a instanceof Float32Array?a:new Float32Array(a),gl.DYNAMIC_DRAW)};\n"
+  pageFile << "function program(v,f){const p=gl.createProgram();\n"
+  pageFile << " [[v,gl.VERTEX_SHADER],[f,gl.FRAGMENT_SHADER]].forEach(([s,t])=>{const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);gl.attachShader(p,h)});\n"
+  pageFile << " gl.bindAttribLocation(p,0,'p');gl.bindAttribLocation(p,1,'c');gl.linkProgram(p);\n"
+  pageFile << " return{p,M:gl.getUniformLocation(p,'M'),s:gl.getUniformLocation(p,'s'),d:gl.getUniformLocation(p,'d')}}\n"
+  pageFile << "if(gl){const V='attribute vec3 p;attribute vec4 c;uniform mat4 M;uniform float s,d;varying vec4 k;void main(){gl_Position=M*vec4(p,1.);'+\n"
+  pageFile << "  'float w=max(gl_Position.w,.1);k=vec4(c.rgb,c.a*clamp(1.5-w/(d*2.2),.3,1.));';\n"
+  pageFile << " PP=program(V+'gl_PointSize=clamp(s*(c.a>.95?1.45:1.)/w,c.a>.95?6.:2.,60.);}',\n"
+  pageFile << "  'precision mediump float;varying vec4 k;void main(){float r=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(k.rgb*(1.1-.35*r),k.a*smoothstep(1.,.72,r));}');\n"
+  pageFile << " LP=program(V+'}','precision mediump float;varying vec4 k;void main(){gl_FragColor=k;}');\n"
+  pageFile << " [bp,bc,lp,lc,gp,gc]=[0,0,0,0,0,0].map(()=>gl.createBuffer());\n"
+  pageFile << " up(bp,N.flatMap(o=>o.p));up(lp,E.flatMap(([a,b])=>[...N[a].p,...N[b].p]));\n"
+  pageFile << " gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.enableVertexAttribArray(0);gl.enableVertexAttribArray(1)}\n"
+  pageFile << "\n"
+  pageFile << "// ---------- State ----------\n"
+  pageFile << "const on=LV.map(()=>true),LA=Math.max(.02,Math.min(.085,250/Math.max(1,E.length)));let sel=null,chain=null,onlyOr=false,dirty=true;\n"
+  pageFile << "const lvOf=i=>MODS[N[i].m].lv,vis=i=>on[lvOf(i)]&&(!onlyOr||N[i].orphan||(chain&&chain.has(i)));\n"
+  pageFile << "function trace(i){const all=new Set([i]);for(const k of['out','in']){const seen=new Set([i]),q=[i];\n"
+  pageFile << " while(q.length)for(const t of N[q.pop()][k])if(!seen.has(t)){seen.add(t);all.add(t);q.push(t)}}return all}\n"
+  pageFile << "function paint(){dirty=true;if(!gl)return;\n"
+  pageFile << " const pc=new Float32Array(N.length*4),ec=new Float32Array(E.length*8);\n"
+  pageFile << " N.forEach((o,i)=>{const l=lvOf(i),c=i===sel?[1,1,1]:o.orphan&&onlyOr?[1,.48,.27]:COL[l];\n"
+  pageFile << "  pc.set([c[0],c[1],c[2],!on[l]?0:chain?(chain.has(i)?1:.1):onlyOr?(o.orphan?1:.1):.88],i*4)});\n"
+  pageFile << " E.forEach(([a,b],i)=>{const la=lvOf(a),lb=lvOf(b),h=chain&&chain.has(a)&&chain.has(b),v=on[la]&&on[lb]?(h?.8:chain||onlyOr?LA*.2:LA):0;ec.set([...COL[la],v,...COL[lb],v],i*8)});\n"
+  pageFile << " up(bc,pc);up(lc,ec);\n"
+  pageFile << " const g=guide.filter(x=>on[x[0]]);gn=g.length*2;up(gp,g.flatMap(x=>[...x[1],...x[2]]));up(gc,g.flatMap(x=>[...COL[x[0]],.38,...COL[x[0]],.38]))}\n"
+  pageFile << "\n"
+  pageFile << "// ---------- Camera ----------\n"
+  pageFile << "const cam={t:[0,0,0],y:.45,p:.3,d:126},goal={t:[0,0,0],d:126},S=1.7,still=matchMedia('(prefers-reduced-motion:reduce)').matches;\n"
+  pageFile << "let W=1,H=1,ox=0,oy=.12,fr={},home=126,spin=!still,lab=[];\n"
+  pageFile << "const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];\n"
+  pageFile << "function size(){W=innerWidth;H=innerHeight;const r=Math.min(devicePixelRatio||1,2);cv.width=W*r;cv.height=H*r;\n"
+  pageFile << " home=126*Math.max(1,1.25*H/W);if(sel===null)goal.d=cam.d=home;\n"
+  pageFile << " $('labels').textContent='';lab=(W<=760?few:text).map(([t,l,p])=>{const s=document.createElement('span');s.textContent=t;s.style.color=LV[l][1];$('labels').append(s);return{s,l,p,w:s.offsetWidth}});dirty=true}\n"
+  pageFile << "function axes(){const cp=Math.cos(cam.p),sp=Math.sin(cam.p),cy=Math.cos(cam.y),sy=Math.sin(cam.y),f=[-cp*sy,-sp,-cp*cy],r=[cy,0,-sy];\n"
+  pageFile << " const u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]];fr={f,r,u,e:cam.t.map((v,i)=>v-f[i]*cam.d)}}\n"
+  pageFile << "function proj(p){const e=fr.e,q=[p[0]-e[0],p[1]-e[1],p[2]-e[2]],w=dot(fr.f,q);return[(1+S*dot(fr.r,q)/w*H/W+ox)*W/2,(1-S*dot(fr.u,q)/w-oy)*H/2,w]}\n"
+  pageFile << "function draw(){axes();const{f,r,u,e}=fr,k=S*H/W;\n"
+  pageFile << " const rows=[r.map((v,i)=>v*k+f[i]*ox),u.map((v,i)=>v*S+f[i]*oy),f.map(v=>v*1.0005),f];\n"
+  pageFile << " const M=[0,1,2].flatMap(c=>rows.map(w=>w[c])).concat([-dot(rows[0],e),-dot(rows[1],e),-dot(rows[2],e)-.4,-dot(f,e)]);\n"
+  pageFile << " if(gl){gl.viewport(0,0,cv.width,cv.height);gl.clearColor(.024,.067,.055,1);gl.clear(gl.COLOR_BUFFER_BIT);\n"
+  pageFile << "  for(const[P,a,c,mode,n]of[[LP,gp,gc,gl.LINES,gn],[LP,lp,lc,gl.LINES,E.length*2],[PP,bp,bc,gl.POINTS,N.length]]){\n"
+  pageFile << "   gl.useProgram(P.p);gl.uniformMatrix4fv(P.M,false,M);gl.uniform1f(P.s,cv.height*.85*DOT);gl.uniform1f(P.d,cam.d);\n"
+  pageFile << "   gl.bindBuffer(gl.ARRAY_BUFFER,a);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);\n"
+  pageFile << "   gl.bindBuffer(gl.ARRAY_BUFFER,c);gl.vertexAttribPointer(1,4,gl.FLOAT,false,0,0);gl.drawArrays(mode,0,n)}}\n"
+  pageFile << " // Labels of the larger modules come first, a label that would cover one of them is hidden\n"
+  pageFile << " const boxes=[];\n"
+  pageFile << " lab.forEach(({s,l,p,w:sw})=>{const[x,y,w]=proj(p);let show=w>4&&on[l]&&x>-99&&x<W+99&&y>0&&y<H+20;\n"
+  pageFile << "  if(show){show=!boxes.some(b=>Math.abs(b[0]-x)<(b[2]+sw)/2+6&&Math.abs(b[1]-y)<17);if(show)boxes.push([x,y,sw])}\n"
+  pageFile << "  s.style.visibility=show?'visible':'hidden';s.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-100%)';s.style.opacity=chain?.45:1})}\n"
+  pageFile << "const keys=new Set;\n"
+  pageFile << "function loop(){let mv=false;\n"
+  pageFile << " if(spin){cam.y+=.0012;mv=true}\n"
+  pageFile << " if(keys.size){const v=cam.d*.012,a=(x,s)=>goal.t=goal.t.map((q,i)=>q+x[i]*s*v);axes();\n"
+  pageFile << "  if(keys.has('w'))a(fr.f,1);if(keys.has('s'))a(fr.f,-1);if(keys.has('a'))a(fr.r,-1);if(keys.has('d'))a(fr.r,1);mv=true}\n"
+  pageFile << " const z=still?1:.12,to=(a,b)=>{if(Math.abs(b-a)<.002)return b;mv=true;return a+(b-a)*z};\n"
+  pageFile << " cam.t=cam.t.map((v,i)=>to(v,goal.t[i]));cam.d=to(cam.d,goal.d);\n"
+  pageFile << " ox=to(ox,sel!==null&&W>760?-.24:0);oy=to(oy,sel===null?.12:W>760?0:.42);\n"
+  pageFile << " if(mv||dirty){dirty=false;draw()}requestAnimationFrame(loop)}\n"
+  pageFile << "\n"
+  pageFile << "// ---------- Selection ----------\n"
+  pageFile << "const li=i=>'<li><button data-i=\"'+i+'\" style=\"--c:'+LV[lvOf(i)][1]+'\"><b>'+esc(N[i].id)+'</b> '+esc(N[i].text)+'</button></li>';\n"
+  pageFile << "const list=(t,a)=>a.length?'<h3>'+t+': '+a.length+'</h3><ul>'+a.map(li).join('')+'</ul>':'';\n"
+  pageFile << "function select(i){spin=false;sel=i;chain=i===null?null:trace(i);document.body.classList.toggle('sel',i!==null);const pn=$('pn');pn.hidden=i===null;$('tip').hidden=true;\n"
+  pageFile << " if(i!==null){const o=N[i];\n"
+  pageFile << "  pn.innerHTML='<button class=\"x\" id=\"cl\" aria-label=\"Close\">\\u00d7</button><h2>'+esc(o.id)+'</h2><div class=\"path\">'+esc(MODS[o.m].path)+'</div><p>'+esc(o.text)+'</p>'+\n"
+  pageFile << "   '<a class=\"go\" id=\"go\" target=\"_blank\" rel=\"noopener\" href=\"'+esc(href(o))+'\">Open in HTML report</a>'+\n"
+  pageFile << "   '<p>'+(o.orphan?'Untraced: no link to an upper level.':'Trace chain: '+nf(chain.size-1)+' other objects.')+(o.flag===2?' Derived requirement.':'')+'</p>'+\n"
+  pageFile << "   list('Out-links',o.out)+list('In-links',o.in)+\n"
+  pageFile << "   (o.ext.length?'<h3>Out-links to modules that are not in this export: '+o.ext.length+'</h3>'+o.ext.map(t=>'<div class=\"path\">'+esc(t)+'</div>').join(''):'');\n"
+  pageFile << "  pn.scrollTop=0;goal.t=[...o.p];goal.d=Math.min(goal.d,46)}\n"
+  pageFile << " paint()}\n"
+  pageFile << "$('pn').onclick=e=>{const b=e.target.closest('button');if(b)select(b.id==='cl'?null:+b.dataset.i)};\n"
+  pageFile << "$('lv').innerHTML=LV.map((l,i)=>'<button data-l=\"'+i+'\" aria-pressed=\"true\" style=\"--c:'+l[1]+'\"><i></i>'+esc(l[0])+'</button>').join('')+\n"
+  pageFile << " '<button id=\"orph\" aria-pressed=\"false\">Untraced: '+nf(OR)+'</button><button id=\"hm\">Show all</button>';\n"
+  pageFile << "const press=(b,v)=>b.setAttribute('aria-pressed',v),lvBtn=l=>$('lv').querySelector('[data-l=\"'+l+'\"]');\n"
+  pageFile << "$('lv').onclick=e=>{const b=e.target.closest('button');if(!b)return;\n"
+  pageFile << " if(b.id==='hm'){goal.t=[0,0,0];goal.d=home;onlyOr=false;on.fill(true);LV.forEach((l,i)=>press(lvBtn(i),true));press($('orph'),false);select(null)}\n"
+  pageFile << " else if(b.id==='orph'){onlyOr=!onlyOr;press(b,onlyOr);goal.t=[0,0,0];goal.d=home;select(null)}\n"
+  pageFile << " else{const l=+b.dataset.l;on[l]=!on[l];press(b,on[l]);paint()}};\n"
+  pageFile << "$('q').oninput=()=>$('msg').textContent='';\n"
+  pageFile << "$('q').onkeydown=e=>{if(e.key!=='Enter')return;const v=e.target.value.trim().toUpperCase();if(!v)return;\n"
+  pageFile << " const o=N.find(n=>n.id.toUpperCase()===v)||N.find(n=>n.id.toUpperCase().startsWith(v))||N.find(n=>n.text.toUpperCase().includes(v));\n"
+  pageFile << " if(!o){$('msg').textContent='Nothing found.';return}\n"
+  pageFile << " const l=lvOf(o.i);on[l]=true;press(lvBtn(l),true);e.target.blur();select(o.i)};\n"
+  pageFile << "\n"
+  pageFile << "// ---------- Mouse, touch and keyboard ----------\n"
+  pageFile << "function hit(x,y){let b=null,bd=1e9;for(const o of N){if(!vis(o.i))continue;const[a,c,w]=proj(o.p);if(w<.5)continue;\n"
+  pageFile << " const d=Math.hypot(a-x,c-y);if(d<Math.max(9,H*.42*DOT/w)){const s=d+w*.05-(chain&&chain.has(o.i)?12:0);if(s<bd){bd=s;b=o.i}}}return b}\n"
+  pageFile << "const pt=new Map;let moved=0,pinch=0;\n"
+  pageFile << "const zoom=d=>Math.max(4,Math.min(500,d));\n"
+  pageFile << "function pan(dx,dy){const k=2*cam.d/(S*H);cam.t=cam.t.map((v,i)=>v+(-fr.r[i]*dx+fr.u[i]*dy)*k);goal.t=[...cam.t]}\n"
+  pageFile << "cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);pt.set(e.pointerId,[e.clientX,e.clientY]);if(pt.size===1)moved=0;pinch=0;spin=false;$('tip').hidden=true};\n"
+  pageFile << "cv.onpointermove=e=>{const o=pt.get(e.pointerId),x=e.clientX,y=e.clientY;\n"
+  pageFile << " if(!o){if(e.pointerType!=='mouse')return;const h=hit(x,y),t=$('tip');cv.classList.toggle('hit',h!==null);t.hidden=h===null;\n"
+  pageFile << "  if(h!==null){t.textContent=N[h].id+': '+N[h].text;t.style.transform='translate('+Math.min(x+14,W-290)+'px,'+Math.min(y+14,H-110)+'px)'}return}\n"
+  pageFile << " const dx=x-o[0],dy=y-o[1];moved+=Math.abs(dx)+Math.abs(dy);pt.set(e.pointerId,[x,y]);\n"
+  pageFile << " if(pt.size===2){const[a,b]=[...pt.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)goal.d=cam.d=zoom(cam.d*pinch/d);pinch=d;pan(dx/2,dy/2)}\n"
+  pageFile << " else if(e.shiftKey||e.buttons&6)pan(dx,dy);\n"
+  pageFile << " else{cam.y-=dx*.006;cam.p=Math.max(-1.5,Math.min(1.5,cam.p+dy*.006))}dirty=true};\n"
+  pageFile << "cv.onpointerup=e=>{const one=pt.size===1;pt.delete(e.pointerId);pinch=0;if(one&&moved<8&&e.button===0){const h=hit(e.clientX,e.clientY);if(h!==null)select(h);else if(sel!==null)select(null)}};\n"
+  pageFile << "cv.onpointercancel=e=>{pt.delete(e.pointerId);pinch=0};\n"
+  pageFile << "cv.oncontextmenu=e=>e.preventDefault();cv.onpointerleave=()=>$('tip').hidden=true;\n"
+  pageFile << "cv.addEventListener('wheel',e=>{e.preventDefault();spin=false;goal.d=zoom(goal.d*Math.exp(e.deltaY*.0012))},{passive:false});\n"
+  pageFile << "addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.ctrlKey||e.metaKey||e.altKey)return;const k=e.key.toLowerCase();\n"
+  pageFile << " if(['w','a','s','d'].includes(k)){keys.add(k);spin=false}else if(k==='escape')select(null)});\n"
+  pageFile << "addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));addEventListener('blur',()=>keys.clear());\n"
+  pageFile << "addEventListener('resize',size);size();paint();loop();\n"
+  pageFile << "}\n"
+  pageFile << "</script></body></html>\n"
+}
+
+/************************************
+  MAIN
+************************************/
+Folder rootFolder = current Folder
+if (null rootFolder)
+{
+  print "ERROR: there is no current folder\n"
+  halt
+}
+string rootName = fullName(rootFolder)
+
+Skip skpModules = create    // index -> module name
+collectModules(rootFolder, skpModules)
+print moduleCount " modules found\n"
+
+if (!makeDirs(exportRoot))
+{
+  print "ERROR: the export folder " exportRoot " cannot be created\n"
+  halt
+}
+
+string pagePath = exportRoot "\\" PAGE_FILE_NAME
+pageFile = write(pagePath, CP_UTF8)
+if (null pageFile)
+{
+  print "ERROR: cannot write " pagePath "\n"
+  halt
+}
+
+if (!isBatch())
+{
+  progressDB = create("Export link pyramid", styleFloating)
+  realize progressDB
+  hide progressDB
+  progressStart(progressDB, "Export link pyramid", "", moduleCount)
+}
+
+Date exportDate = today
+string exportDateText = stringOf(exportDate)
+Buffer pageLine = create
+
+writePageStart()
+pageFile << "<script>\n"
+pageLine = "const D={m:[],names:[],partial:false,root:"
+addString(pageLine, rootName, 0)
+pageLine += ",date:"
+addString(pageLine, exportDateText, 0)
+pageLine += ",levels:"
+addString(pageLine, LEVELS, 0)
+pageLine += "};\n"
+pageFile << stringOf(pageLine)
+
+int doneCount = 0
+string modName
+for modName in skpModules do
+{
+  if (progressCheck(modName)) break
+  exportModule(modName, pageLine)
+  if (exportCancelled) break
+  doneCount++
+  if (!null progressDB) progressStep(doneCount)
+}
+
+// The names of all modules by index, for the links to modules outside of the folder
+int nameIndex
+for (nameIndex = 0; nameIndex < indexCount; nameIndex++)
+{
+  string indexedName = ""
+  if (!find(modNames, nameIndex, indexedName)) continue
+  pageLine = "D.names["
+  pageLine += nameIndex "]="
+  addString(pageLine, indexedName, 0)
+  pageLine += ";\n"
+  pageFile << stringOf(pageLine)
+}
+if (exportCancelled) pageFile << "D.partial=true;\n"
+pageFile << "</script>\n"
+writePageEnd()
+
+if (!null progressDB)
+{
+  progressStop()
+  destroy progressDB
+  progressDB = null
+}
+close pageFile
+delete pageLine
+delete skpModules
+delete modIndexes
+delete modNames
+
+if (exportCancelled) print "Export cancelled by the user, the page is incomplete\n"
+print doneCount " of " moduleCount " modules, " objectCount " objects and " linkCount " out-links written to " pagePath "\n"
