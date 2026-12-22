@@ -127,7 +127,7 @@ The same export writes ```LinkMap.html``` next to the report: an interactive 3D 
 - **Folders:** the folder hierarchy of DOORS as nested circles.
 - **Modules:** one sphere per module, pulled together by the number of links between them.
 
-Click an object, or the name of a module, to select it in any view. The panel counts the affected objects per module and lists them, and limits the analysis to one direction or to 1, 2 or 3 links. **Copy list** copies the whole list so that it can be pasted into Excel. **Open report** opens the object in the HTML report. ```LinkMap.html#HLR_12``` opens the map with that object selected.
+The left panel lists the levels, which can be hidden, and the modules. Click an object, or a module on the map or in the list, to select it in any view. Links to the objects that affect the selection are orange, links to the objects that it affects are blue. The right panel counts the affected objects per module and lists them, and limits the analysis to one direction or to 1, 2 or 3 links. **Copy list** copies the whole list so that it can be pasted into Excel. **Open report** opens the object in the HTML report. ```LinkMap.html#HLR_12``` opens the map with that object selected.
 
 - **Direction:** an out-link leads to the upper object, as in the other scripts. A change is followed from the upper object to the objects that link to it.
 - **Levels:** the level of a module is found from its name with the `LINK_MAP_LEVELS` constant at the top of the script. A module that matches no level is put on a level named `Other`.

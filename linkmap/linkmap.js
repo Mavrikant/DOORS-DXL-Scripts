@@ -20,7 +20,7 @@ function start(){
 // D.levels: "name:text,text;..."  D.modules: the paths of all modules by index  D.exported: the indexes of the exported modules
 // LINKS[index]: [[absolute number, ID, flag, [target module index, target absolute number, ...]], ...]
 // flag: 0 not a requirement, 1 requirement, 2 derived requirement
-const PAL=['#ffffff','#ffd84d','#00e0aa','#4fa8ff','#ff7fc4','#c9a2ff','#ff9d5c','#9be15d'];
+const PAL=['#f6f7f9','#fbd065','#13c9ba','#8abbff','#bdadff','#d69fd6','#d1980b','#a7b6c2'];
 const DEF=D.levels.split(';').map(s=>{const p=s.split(':');return[p[0].trim(),(p[1]||'').split(',').map(t=>t.trim().toUpperCase()).filter(Boolean)]});
 DEF.push(['Other',[]]);const OTHER=DEF.length-1;
 const MODS=D.exported.filter(i=>LINKS[i]&&LINKS[i].length).map(idx=>{const path=D.modules[idx],objs=LINKS[idx],name=path.split('/').pop(),up=name.toUpperCase();
@@ -41,7 +41,7 @@ function csr(from,to){const s=new Uint32Array(N+1),t=new Uint32Array(E);for(let 
 const UP=csr(EA,EB),DOWN=csr(EB,EA),deg=(g,i)=>g.s[i+1]-g.s[i];   // out-links lead up, in-links lead down
 const OR=new Uint8Array(N);let orCount=0;
 for(let i=0;i<N;i++){const m=MODS[M_[i]];if(O[i][2]===1&&m.lv>0&&m.d!==OTHER&&!deg(UP,i)&&!ext.has(i)){OR[i]=1;orCount++}}
-$('cnt').textContent=D.root+', '+D.date+'. '+nf(N)+' objects, '+nf(E)+' links, '+MODS.length+' modules.'+(D.partial?' The export was cancelled, so it is incomplete.':'')+(failed?' '+failed+' data files could not be read.':'');
+$('cnt').textContent=D.root+'  |  '+D.date+'  |  '+nf(N)+' objects  |  '+nf(E)+' links  |  '+MODS.length+' modules'+(D.partial?'  |  The export was cancelled, so it is incomplete':'')+(failed?'  |  '+failed+' data files could not be read':'');
 // ExportAllModulesIntoHTML writes <folder path>/<module>.html with an anchor X<Absolute Number> for every object
 const href=(m,i)=>m.path.split('/').filter(Boolean).map(encodeURIComponent).join('/')+'.html'+(i===undefined?'':'#X'+O[i][0]);
 
@@ -81,7 +81,7 @@ pyramid(){const pos=blank(),guide=[],lab=[],xs=new Map;let gap=9;
    if(j)guide.push([v,[x,y,-h],[x,y,h],.4]);gap=Math.min(gap,Math.max(w/cols,sd/rows));
    for(let k=0;k<m.n;k++){const z=(Math.floor(k/cols)+.5)/rows*sd-h;put(pos,m.first+k,x+(k%cols+.5)/cols*w,y,OR[m.first+k]?(z<0?-1:1)*(h+4):z)}
    xs.set(m.i,(x+w/2)/sd);lab.push([m.name,v,[x+w/2,y-1,h+1],m.n,m.i]);x+=w})});
- return{pos,guide,lab,d:128,yaw:.45,pitch:.3,dot:clampDot(gap*.65),arc:0,spin:1,cap:'Each floor is a level, each strip a module. Untraced requirements stick out of the edge of their floor.'}},
+ return{pos,guide,lab,d:118,yaw:.45,pitch:.3,dot:clampDot(gap*.65),arc:0,spin:1,cap:'Each floor is a level, each strip a module. Untraced requirements stick out of the edge of their floor.'}},
 folders(){const pos=blank(),guide=[],lab=[],root={name:'',kid:new Map,mods:[]};
  for(const m of MODS){let f=root;for(const p of m.path.split('/').filter(Boolean).slice(0,-1)){if(!f.kid.has(p))f.kid.set(p,{name:p,kid:new Map,mods:[]});f=f.kid.get(p)}f.mods.push(m)}
  let top=root;while(top.kid.size===1&&!top.mods.length)top=[...top.kid.values()][0];
@@ -122,7 +122,8 @@ if(!N){$('cnt').textContent='The export has no requirements and no links.';retur
 const cache={};let view='pyramid',VIEW=cache.pyramid=LAY.pyramid();
 
 // ---------- WebGL 2. Positions and states are textures, so the links are only pairs of indexes ----------
-const cv=$('cv'),gl=cv.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance'});
+// The canvas is not opaque (alpha:false) on purpose: Chromium then cuts off a strip of it behind the bars
+const cv=$('cv'),gl=cv.getContext('webgl2',{antialias:false,powerPreference:'high-performance'});
 if(!gl)$('msg').textContent='This page needs a browser with WebGL 2.';
 const HEAD='#version 300 es\nprecision highp float;precision highp int;\n';
 const COMMON=HEAD+`uniform sampler2D A,B,S,H;uniform mat4 M;uniform float mixT,age,time,dist,px,dotS,arc,la;
@@ -144,30 +145,29 @@ const tex=(int,fmt,type,w,h,data,lin)=>{const t=gl.createTexture();gl.bindTextur
 const sub=(t,type,data)=>{gl.bindTexture(gl.TEXTURE_2D,t);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,TW,TH,gl.RGBA,type,data)};
 const stS=new Uint8Array(TW*TH*4),stH=new Uint8Array(TW*TH*4);
 if(gl){
- PDot=program(COMMON+`out vec4 k;out float hl;void main(){uint i=uint(gl_VertexID);vec4 s=texelFetch(S,at(i),0),h=texelFetch(H,at(i),0);gl_Position=M*vec4(P(i),1.);
-  float w=max(gl_Position.w,.1),r=h.g>.5?shown(h.r*255.):1.;hl=h.g;float a=h.g>.5?mix(.12,1.,r):s.a;
-  float pulse=h.b>.5?1.35+.25*sin(time*3.):1.;k=vec4(s.rgb,a*(h.g>.5?1.:fog(w)));
-  gl_PointSize=s.a==0.?0.:clamp(px*dotS*(h.g>.5?1.+.5*r:1.)*pulse/w,h.g>.5?5.:1.5,90.);if(s.a==0.)gl_Position=vec4(2.,2.,2.,1.);}`,
-  HEAD+`in vec4 k;in float hl;out vec4 o;void main(){float r=length(gl_PointCoord-.5)*2.;float a=smoothstep(1.,.7,r);
-  o=vec4(mix(k.rgb,vec3(1.),(hl*.5+.12)*smoothstep(.75,0.,r))*a*k.a,a*k.a);}`);
+ PDot=program(COMMON+`out vec4 k;flat out float seed;void main(){uint i=uint(gl_VertexID);vec4 s=texelFetch(S,at(i),0),h=texelFetch(H,at(i),0);gl_Position=M*vec4(P(i),1.);
+  float w=max(gl_Position.w,.1),r=h.g>.5?shown(h.r*255.):1.;seed=h.b;float a=h.g>.5?mix(.12,1.,r):s.a;k=vec4(s.rgb,a*(h.g>.5?1.:fog(w)));
+  gl_PointSize=clamp(px*dotS*(h.g>.5?1.+.25*r:.9)/w,h.g>.5?5.:1.5,60.);if(seed>.5)gl_PointSize=max(gl_PointSize,9.*px/700.)*2.2;if(s.a==0.)gl_Position=vec4(2.,2.,2.,1.);}`,
+  HEAD+`in vec4 k;flat in float seed;out vec4 o;void main(){float r=length(gl_PointCoord-.5)*2.,e=fwidth(r)*1.2,a=1.-smoothstep(1.-e*1.5,1.,r);
+  if(seed>.5){float core=1.-smoothstep(.46-e,.46,r),ring=smoothstep(.76-e,.76,r)*(1.-smoothstep(.92-e,.92,r));o=vec4(k.rgb*core+vec3(1.)*ring,max(core,ring));return;}
+  o=vec4(k.rgb*a*k.a,a*k.a);}`);
  const LINK=`layout(location=0) in uvec2 e;uniform int seg;out vec4 k;out float t;flat out float r;`;
  PLine=program(COMMON+LINK+`void main(){t=float(gl_VertexID)/float(seg);vec3 a=P(e.x),b=P(e.y);vec4 sa=texelFetch(S,at(e.x),0),sb=texelFetch(S,at(e.y),0);
-  gl_Position=M*vec4(curve(a,b,t),1.);r=fract(float(gl_InstanceID)*.618034);k=vec4(mix(sa.rgb,sb.rgb,t),sa.a*sb.a==0.?0.:min(sa.a,sb.a)*la*fog(max(gl_Position.w,.1)));if(k.a==0.)gl_Position=vec4(2.,2.,2.,1.);}`,
-  HEAD+`in vec4 k;in float t;flat in float r;uniform float time,flow;out vec4 o;void main(){float p=fract(t+time*(.12+.1*r)+r*7.);o=vec4(k.rgb*k.a*(1.+flow*8.*pow(p,30.)),0.);}`);
+  gl_Position=M*vec4(curve(a,b,t),1.);r=fract(float(gl_InstanceID)*.618034);k=vec4(mix(vec3(.6,.68,.78),mix(sa.rgb,sb.rgb,t),.45),sa.a*sb.a==0.?0.:min(sa.a,sb.a)*la*fog(max(gl_Position.w,.1)));if(k.a==0.)gl_Position=vec4(2.,2.,2.,1.);}`,
+  HEAD+`in vec4 k;in float t;flat in float r;uniform float time,flow;out vec4 o;void main(){float p=fract(t+time*(.12+.1*r)+r*7.);float a=min(1.,k.a*(1.+flow*3.*pow(p,30.)));o=vec4(k.rgb*.8*a,a);}`);
  PRib=program(COMMON+LINK+`uniform vec2 res;uniform float wid;out float v;void main(){int j=gl_VertexID/2;t=float(j)/float(seg);v=float(gl_VertexID%2)*2.-1.;vec3 a=P(e.x),b=P(e.y);
   vec4 p=M*vec4(curve(a,b,t),1.),q=M*vec4(curve(a,b,t+.02),1.);vec2 d=(q.xy/max(q.w,.1)-p.xy/max(p.w,.1))*res;d=length(d)>0.?normalize(d):vec2(1.,0.);
   p.xy+=vec2(-d.y,d.x)*v*wid/res*max(p.w,.1);gl_Position=p;float ha=texelFetch(H,at(e.x),0).r*255.,hb=texelFetch(H,at(e.y),0).r*255.;vec4 sa=texelFetch(S,at(e.x),0),sb=texelFetch(S,at(e.y),0);
-  r=fract(float(gl_InstanceID)*.618034);k=vec4(mix(sa.rgb,sb.rgb,t),sa.a*sb.a==0.?0.:shown(max(ha,hb)-.4));}`,
+  r=fract(float(gl_InstanceID)*.618034);float up=max(texelFetch(H,at(e.x),0).a,texelFetch(H,at(e.y),0).a);k=vec4(up>.5?vec3(.925,.604,.235):vec3(.298,.565,.941),sa.a*sb.a==0.?0.:shown(max(ha,hb)-.4));}`,
   HEAD+`in vec4 k;in float t,v;flat in float r;uniform float time,flow,la;out vec4 o;void main(){float p=fract(t+time*(.35+.15*r)+r*7.),c=exp(-v*v*4.);
-  o=vec4(k.rgb*k.a*c*la*(.5+flow*3.*pow(p,9.)),0.);}`);
- PGuide=program(COMMON+`layout(location=0) in vec3 p;layout(location=1) in vec4 c;out vec4 k;void main(){gl_Position=M*vec4(p,1.);k=vec4(c.rgb*c.a*fog(max(gl_Position.w,.1))*smoothstep(.6,1.,mixT),0.);}`,
+  float w=flow*pow(p,12.),a=min(1.,k.a*c*la*(.7+1.6*w));o=vec4(mix(k.rgb,vec3(1.),.45*w)*a,a);}`);
+ PGuide=program(COMMON+`layout(location=0) in vec3 p;layout(location=1) in vec4 c;out vec4 k;void main(){gl_Position=M*vec4(p,1.);float a=c.a*fog(max(gl_Position.w,.1))*smoothstep(.6,1.,mixT);k=vec4(c.rgb*a,a);}`,
   HEAD+`in vec4 k;out vec4 o;void main(){o=k;}`);
  const QUAD=HEAD+`out vec2 u;void main(){u=vec2(float(gl_VertexID&1)*2.,float(gl_VertexID>>1)*2.);gl_Position=vec4(u*2.-1.,0.,1.);}`;
  PBlur=program(QUAD,HEAD+`in vec2 u;uniform sampler2D T;uniform vec2 d;out vec4 o;void main(){vec3 c=texture(T,u).rgb*.2;
   for(int i=1;i<5;i++){float w=.2*exp(-float(i*i)*.12);c+=(texture(T,u+d*float(i)*1.4).rgb+texture(T,u-d*float(i)*1.4).rgb)*w;}o=vec4(c*.72,1.);}`);
- PMix=program(QUAD,HEAD+`in vec2 u;uniform sampler2D T,G;uniform float glow;out vec4 o;void main(){float v=1.-smoothstep(.1,.95,distance(u,vec2(.5,.52)));
-  vec3 c=texture(T,u).rgb+texture(G,u).rgb*glow;
-  o=vec4(vec3(.012,.04,.038)+vec3(.0,.035,.04)*v+1.-exp(-1.35*c),1.);}`);
+ PMix=program(QUAD,HEAD+`in vec2 u;uniform sampler2D T,G;uniform float glow,cell;out vec4 o;void main(){vec4 t=texture(T,u);vec2 g=abs(mod(gl_FragCoord.xy,cell)-cell*.5);
+  vec3 b=vec3(.067,.078,.094)+vec3(.09,.1,.115)*(1.-step(cell/26.,max(g.x,g.y))),c=t.rgb+texture(G,u).rgb*glow;o=vec4(b*(1.-t.a)+c,1.);}`);
  texA=tex(gl.RGBA32F,gl.RGBA,gl.FLOAT,TW,TH,VIEW.pos);texB=tex(gl.RGBA32F,gl.RGBA,gl.FLOAT,TW,TH,VIEW.pos);
  texS=tex(gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,TW,TH,stS);texH=tex(gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,TW,TH,stH);
  const pairs=buf=>{const v=gl.createVertexArray();gl.bindVertexArray(v);gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.enableVertexAttribArray(0);gl.vertexAttribIPointer(0,2,gl.UNSIGNED_INT,0,0);gl.vertexAttribDivisor(0,1);return v};
@@ -180,19 +180,19 @@ if(gl){
 const on=LV.map(()=>true),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 let onlyOr=false,dirty=true,anim=!still,t0=performance.now(),selAt=0,mixT=1;
 function paint(){dirty=true;const imp=view==='impact',some=!!sel;
- for(let i=0;i<N;i++){const l=lvOf(i),h=some&&hop[i]!==NONE,seed=h&&hop[i]===0,c=onlyOr&&OR[i]?[255,122,69]:COL[l],j=i*4;
+ for(let i=0;i<N;i++){const l=lvOf(i),h=some&&hop[i]!==NONE,seed=h&&hop[i]===0,c=onlyOr&&OR[i]?[231,106,110]:COL[l],j=i*4;
   stS[j]=c[0];stS[j+1]=c[1];stS[j+2]=c[2];stS[j+3]=!on[l]&&!seed?0:h?255:imp?0:some||onlyOr?(onlyOr&&OR[i]?255:26):215;
-  stH[j]=h?Math.min(255,Math.abs(hop[i])):0;stH[j+1]=h||(onlyOr&&OR[i])?255:0;stH[j+2]=seed&&sel.seeds.length===1?255:0}
+  stH[j]=h?Math.min(255,Math.abs(hop[i])):0;stH[j+1]=h||(onlyOr&&OR[i])?255:0;stH[j+2]=seed&&sel.seeds.length===1?255:0;stH[j+3]=h&&hop[i]<0?255:0}
  if(!gl)return;sub(texS,gl.UNSIGNED_BYTE,stS);sub(texH,gl.UNSIGNED_BYTE,stH);
  const ce=[];if(some)for(let e=0;e<E;e++)if(inPath(e))ce.push(EA[e],EB[e]);chainE=ce.length/2;
  gl.bindBuffer(gl.ARRAY_BUFFER,bufC);gl.bufferData(gl.ARRAY_BUFFER,Uint32Array.from(ce),gl.DYNAMIC_DRAW);
- const g=[];for(const[l,a,b,o]of VIEW.guide){if(l>=0&&!on[l])continue;const c=l<0?[90,150,140]:COL[l],v=c.map(x=>x/255);g.push(...a,...v,o*(some&&!imp?.3:.55),...b,...v,o*(some&&!imp?.3:.55))}
+ const g=[];for(const[l,a,b,o]of VIEW.guide){if(l>=0&&!on[l])continue;const c=l<0?[143,153,168]:COL[l],v=c.map(x=>x/255);g.push(...a,...v,o*(some&&!imp?.3:.55),...b,...v,o*(some&&!imp?.3:.55))}
  guideN=g.length/7;gl.bindBuffer(gl.ARRAY_BUFFER,bufG);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(g),gl.DYNAMIC_DRAW)}
 
 // ---------- Camera, frame buffers and drawing ----------
 const cam={t:[0,0,0],y:.45,p:.3,d:128,dot:VIEW.dot,arc:0},goal={t:[0,0,0],d:128,y:null,p:null},S=1.7;
 let W=1,H=1,ox=0,oy=.1,fr={},spin=true,lab=[],Q=2,auto=true,FB=null;
-const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],home=()=>VIEW.d*Math.max(1,1.2*H/W);
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],home=()=>{const w=W-(W>900?248:0)-(sel&&W>760?372:0),h=sel&&W<=760?H*.5-88:H-76;return VIEW.d*Math.max(1.02*H/h,1.2*H/w)};
 function buffers(){if(!gl)return;if(FB){[FB.f,FB.r,FB.g1,FB.g2].forEach(f=>gl.deleteFramebuffer(f));gl.deleteRenderbuffer(FB.rb);[FB.t,FB.b1,FB.b2].forEach(t=>gl.deleteTexture(t))}
  const s=[.75,1,Math.min(devicePixelRatio||1,1.75)][Q],w=cv.width=Math.max(4,Math.round(W*s)),h=cv.height=Math.max(4,Math.round(H*s)),w4=Math.ceil(w/4),h4=Math.ceil(h/4);
  const fb=t=>{const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return f};
@@ -202,7 +202,7 @@ function buffers(){if(!gl)return;if(FB){[FB.f,FB.r,FB.g1,FB.g2].forEach(f=>gl.de
   gl.bindFramebuffer(gl.FRAMEBUFFER,FB.f);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.RENDERBUFFER,FB.rb)}dirty=true}
 function size(){W=innerWidth;H=innerHeight;buffers();if(!sel)goal.d=cam.d=home();dirty=true}
 function labels(){$('labels').textContent='';lab=VIEW.lab.slice().sort((a,b)=>b[3]-a[3]).slice(0,W>760?60:14).map(([t,l,p,n,m])=>{const s=document.createElement('button');s.textContent=t;
- s.style.color=l<0?'#b9d6cd':LV[l][1];if(m>=0)s.dataset.m=m;else{s.tabIndex=-1;s.style.pointerEvents='none'}$('labels').append(s);return{s,l,p,m,w:s.offsetWidth}})}
+ s.style.setProperty('--c',l<0?'#738091':LV[l][1]);if(m>=0)s.dataset.m=m;else{s.tabIndex=-1;s.style.pointerEvents='none'}$('labels').append(s);return{s,l,p,m,w:s.offsetWidth}})}
 function axes(){const cp=Math.cos(cam.p),sp=Math.sin(cam.p),cy=Math.cos(cam.y),sy=Math.sin(cam.y),f=[-cp*sy,-sp,-cp*cy],r=[cy,0,-sy];
  const u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]];fr={f,r,u,e:cam.t.map((v,i)=>v-f[i]*cam.d)}}
 function proj(p){const e=fr.e,q=[p[0]-e[0],p[1]-e[1],p[2]-e[2]],w=dot(fr.f,q);return[(1+S*dot(fr.r,q)/w*H/W+ox)*W/2,(1-S*dot(fr.u,q)/w-oy)*H/2,w]}
@@ -210,21 +210,21 @@ function render(now){axes();const{f,r,u,e}=fr,k=S*H/W,rows=[r.map((v,i)=>v*k+f[i
  const M=[0,1,2].flatMap(c=>rows.map(w=>w[c])).concat([-dot(rows[0],e),-dot(rows[1],e),-dot(rows[2],e)-.4,-dot(f,e)]),time=(now-t0)/1000%3600,age=still?99:(now-selAt)/1000;
  const use=P=>{gl.useProgram(P.p);const q=P.u,set=(n,v)=>q[n]&&gl.uniform1f(q[n],v);[[texA,'A'],[texB,'B'],[texS,'S'],[texH,'H']].forEach(([t,n],i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);if(q[n])gl.uniform1i(q[n],i)});
   gl.uniformMatrix4fv(q.M,false,M);set('mixT',mixT);set('age',age);set('time',time);set('dist',cam.d);set('px',FB.h*.85);set('dotS',cam.dot);set('arc',cam.arc);set('flow',anim?1:0);return set};
- gl.bindFramebuffer(gl.FRAMEBUFFER,FB.f||FB.r);gl.viewport(0,0,FB.w,FB.h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,FB.f||FB.r);gl.viewport(0,0,FB.w,FB.h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA); // not additive: dense links keep their colour
  if(guideN){use(PGuide);gl.bindVertexArray(vaoG);gl.drawArrays(gl.LINES,0,guideN)}
- if(E&&view!=='impact'){const set=use(PLine),seg=cam.arc<.01?1:E>60000?6:12;set('la',Math.max(.006,Math.min(.16,330/E))*(sel||onlyOr?2:1));gl.uniform1i(PLine.u.seg,seg);gl.bindVertexArray(vaoE);gl.drawArraysInstanced(gl.LINE_STRIP,0,seg+1,E)}
- if(chainE){const set=use(PRib),seg=chainE>20000?4:cam.arc<.01?6:16;set('la',Math.max(.05,Math.min(1,130/chainE)));gl.uniform1i(PRib.u.seg,seg);gl.uniform2f(PRib.u.res,FB.w,FB.h);set('wid',(chainE>3000?1.6:3.2)*FB.h/H);
+ if(E&&view!=='impact'){const set=use(PLine),seg=cam.arc<.01?1:E>60000?6:12;set('la',Math.max(.012,Math.min(.2,420/E))*(sel||onlyOr?2:1));gl.uniform1i(PLine.u.seg,seg);gl.bindVertexArray(vaoE);gl.drawArraysInstanced(gl.LINE_STRIP,0,seg+1,E)}
+ if(chainE){const set=use(PRib),seg=chainE>20000?4:cam.arc<.01?6:16;set('la',Math.max(.1,Math.min(1,260/chainE)));gl.uniform1i(PRib.u.seg,seg);gl.uniform2f(PRib.u.res,FB.w,FB.h);set('wid',(chainE>3000?1.1:1.9)*FB.h/H);
   gl.bindVertexArray(vaoC);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,(seg+1)*2,chainE)}
- gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);use(PDot);gl.bindVertexArray(vaoN);gl.drawArrays(gl.POINTS,0,N);gl.disable(gl.BLEND);
+ use(PDot);gl.bindVertexArray(vaoN);gl.drawArrays(gl.POINTS,0,N);gl.disable(gl.BLEND);
  if(FB.f){gl.bindFramebuffer(gl.READ_FRAMEBUFFER,FB.f);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,FB.r);gl.blitFramebuffer(0,0,FB.w,FB.h,0,0,FB.w,FB.h,gl.COLOR_BUFFER_BIT,gl.NEAREST)}
  gl.activeTexture(gl.TEXTURE0);
  if(Q){gl.useProgram(PBlur.p);gl.uniform1i(PBlur.u.T,0);gl.viewport(0,0,FB.w4,FB.h4);
   [[FB.t,FB.g1,1,0],[FB.b1,FB.g2,0,1]].forEach(([t,f,x,y])=>{gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.bindTexture(gl.TEXTURE_2D,t);gl.uniform2f(PBlur.u.d,x/FB.w4,y/FB.h4);gl.drawArrays(gl.TRIANGLES,0,3)})}
- gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,FB.w,FB.h);gl.useProgram(PMix.p);gl.uniform1i(PMix.u.T,0);gl.uniform1i(PMix.u.G,1);gl.uniform1f(PMix.u.glow,Q?.6:0);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,FB.w,FB.h);gl.useProgram(PMix.p);gl.uniform1i(PMix.u.T,0);gl.uniform1i(PMix.u.G,1);gl.uniform1f(PMix.u.glow,Q?.1:0);gl.uniform1f(PMix.u.cell,Math.round(26*FB.h/H));
  gl.bindTexture(gl.TEXTURE_2D,FB.t);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,FB.b2);gl.drawArrays(gl.TRIANGLES,0,3)}
 function placeLabels(){const boxes=[],busy=mixT<1; // the most important labels come first, a label that would cover one of them is hidden
- for(const{s,l,p,w:sw}of lab){let show=false,x=0,y=0,w;if(!busy){[x,y,w]=proj(p);show=w>4&&(l<0||on[l])&&x>-99&&x<W+99&&y>0&&y<H+20&&!boxes.some(b=>Math.abs(b[0]-x)<(b[2]+sw)/2+4&&Math.abs(b[1]-y)<18)}
-  if(show){boxes.push([x,y,sw]);s.style.transform='translate('+x.toFixed(1)+'px,'+y.toFixed(1)+'px) translate(-50%,-100%)';s.style.opacity=sel&&view!=='impact'?.55:1}s.style.visibility=show?'visible':'hidden'}}
+ for(const{s,l,p,w:sw}of lab){let show=false,x=0,y=0,w;if(!busy){[x,y,w]=proj(p);show=w>4&&(l<0||on[l])&&x>-99&&x<W+99&&y>0&&y<H+20&&!boxes.some(b=>Math.abs(b[0]-x)<(b[2]+sw)/2+4&&Math.abs(b[1]-y)<24)}
+  if(show){boxes.push([x,y,sw]);s.style.transform='translate('+x.toFixed(1)+'px,'+y.toFixed(1)+'px) translate(-50%,-100%)';s.style.opacity=sel&&view!=='impact'?.6:1}s.style.visibility=show?'visible':'hidden'}}
 const keys=new Set;let last=0,slow=0,frames=0,hover=null;
 function loop(now){requestAnimationFrame(loop);const dt=Math.min(100,now-last),k=dt/16.7;last=now;let mv=false;
  if(mixT<1){mixT=still?1:Math.min(1,mixT+dt/1500);mv=true}
@@ -233,7 +233,7 @@ function loop(now){requestAnimationFrame(loop);const dt=Math.min(100,now-last),k
  const z=still?1:1-Math.pow(.9,k),to=(a,b)=>{if(Math.abs(b-a)<.002)return b;mv=true;return a+(b-a)*z};
  cam.t=cam.t.map((v,i)=>to(v,goal.t[i]));cam.d=to(cam.d,goal.d);cam.dot=to(cam.dot,VIEW.dot);cam.arc=to(cam.arc,VIEW.arc);
  if(goal.y!==null){cam.y=to(cam.y,goal.y);cam.p=to(cam.p,goal.p);if(cam.y===goal.y&&cam.p===goal.p)goal.y=null}
- ox=to(ox,sel&&W>760?-.24:W>1000&&!sel?.12:0);oy=to(oy,sel&&W<=760?.42:sel?.04:.1);
+ const L=W>900?248:0,Rt=sel&&W>760?372:0,top=W>760?48:88,bot=sel&&W<=760?H*.5:28;ox=to(ox,(L-Rt)/W);oy=to(oy,(bot-top)/H);
  if(sel&&now-selAt<6000)mv=true;
  if(gl&&(mv||dirty||anim)){dirty=false;render(now);placeLabels();
   // Lower the quality when the graphics card cannot keep up
@@ -263,17 +263,20 @@ function group(sign){const a=chain.filter(i=>hop[i]*sign>0),g=new Map;for(const 
 let shownGroups=[];
 function section(sign,title,endTitle){const{a,g}=group(sign);if((sign<0&&dir==='down')||(sign>0&&dir==='up'))return'';
  const mx=Math.max(1,...g.map(x=>x[1].length)),end=a.filter(i=>!deg(sign<0?UP:DOWN,i)).sort((x,y)=>(lvOf(y)-lvOf(x))*sign);
- let h='<h3><b>'+nf(a.length)+'</b>'+title+'</h3>';if(!a.length)return h;
- if(end.length)h+='<p class="path">'+endTitle+': '+nf(end.length)+'</p><div class="ends">'+end.slice(0,8).map(i=>'<button data-i="'+i+'" style="--c:'+LV[lvOf(i)][1]+'">'+esc(ID(i))+'</button>').join('')+(end.length>8?'<span class="path">and '+nf(end.length-8)+' more</span>':'')+'</div>';
- return h+g.map(([m,l])=>{shownGroups.push(l);return'<details data-g="'+(shownGroups.length-1)+'" style="--c:'+LV[MODS[m].lv][1]+';--w:'+Math.max(2,l.length/mx*100)+'%"><summary><span>'+nf(l.length)+'</span>'+esc(MODS[m].name)+'</summary></details>'}).join('')}
-function panel(){const pn=$('pn');pn.hidden=!sel;if(!sel)return;shownGroups=[];
- const mod=sel.mod>=0,i=sel.seeds[0],m=MODS[M_[i]],seg=(id,l,v)=>'<div class="seg" id="'+id+'" role="group">'+l.map(([k,t])=>'<button data-k="'+k+'" aria-pressed="'+(String(k)===String(v))+'">'+t+'</button>').join('')+'</div>',x=ext.get(i);
- pn.innerHTML='<div class="tools">'+(past.length?'<button id="bk" aria-label="Back to the previous selection">\u2190</button>':'')+'<button id="cl" aria-label="Close">\u00d7</button></div><h2>'+esc(mod?m.name:ID(i))+'</h2><div class="path">'+esc(m.path)+'</div>'+
-  '<p>'+(mod?nf(m.n)+' objects of this module are selected.':esc(TX(i)))+'</p>'+(!mod&&OR[i]?'<p style="color:#ff9d6e">Untraced: no link to an upper level.</p>':'')+(!mod&&O[i][2]===2?'<p class="path">Derived requirement</p>':'')+
-  '<div class="acts"><a class="go" id="go" target="_blank" rel="noopener" href="'+esc(href(m,mod?undefined:i))+'">Open report</a>'+(view==='impact'?'':'<button id="im">Impact view</button>')+'<button id="cp">Copy list</button></div>'+
-  seg('dr',[['both','Both'],['up','Affected by'],['down','Affects']],dir)+seg('hp',[[0,'All'],[1,'1 link'],[2,'2 links'],[3,'3 links']],maxHop)+
+ let h='<section style="--d:var(--'+(sign<0?'up':'dn')+')"><h3><b>'+nf(a.length)+'</b>'+title+'</h3>';
+ if(end.length)h+='<div class="ends"><p class="path">'+endTitle+': '+nf(end.length)+'</p>'+end.slice(0,8).map(i=>'<button data-i="'+i+'" style="--c:'+LV[lvOf(i)][1]+'">'+esc(ID(i))+'</button>').join('')+(end.length>8?'<span class="path">and '+nf(end.length-8)+' more</span>':'')+'</div>';
+ return h+g.map(([m,l])=>{shownGroups.push(l);return'<details data-g="'+(shownGroups.length-1)+'" style="--c:'+LV[MODS[m].lv][1]+';--w:'+Math.max(2,l.length/mx*100)+'%"><summary><i></i><span>'+esc(MODS[m].name)+'</span><b>'+nf(l.length)+'</b></summary></details>'}).join('')+'</section>'}
+function panel(){const pn=$('pn');pn.hidden=!sel;$('ml').querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',!!sel&&sel.mod===+b.dataset.m));if(!sel)return;shownGroups=[];
+ const mod=sel.mod>=0,i=sel.seeds[0],m=MODS[M_[i]],x=ext.get(i),col=LV[m.lv][1],row=(k,v)=>'<dt>'+k+'</dt><dd>'+v+'</dd>';
+ const seg=(id,label,l,v)=>'<div class="seg" id="'+id+'" role="group" aria-label="'+label+'">'+l.map(([k,t])=>'<button data-k="'+k+'" aria-pressed="'+(String(k)===String(v))+'">'+t+'</button>').join('')+'</div>';
+ pn.innerHTML='<div class="top"><div class="tools">'+(past.length?'<button id="bk" aria-label="Back to the previous selection">\u2190</button>':'')+'<button id="cl" aria-label="Close">\u00d7</button></div>'+
+  '<span class="tag" style="--c:'+col+'">'+esc(LV[m.lv][0])+'</span><span class="path">'+(mod?'Module':'Object')+'</span><h2>'+esc(mod?m.name:ID(i))+'</h2><div class="path">'+esc(m.path)+'</div></div><div class="body">'+
+  (mod?'':'<p>'+esc(TX(i))+'</p>')+(!mod&&OR[i]?'<p class="warn">Untraced: no link to an upper level.</p>':'')+
+  '<div class="acts"><a class="go" id="go" target="_blank" rel="noopener" href="'+esc(href(m,mod?undefined:i))+'">Open report</a>'+(view==='impact'?'':'<button id="im">Impact view</button>')+'<button id="cp">Copy list</button></div><dl>'+
+  (mod?row('Objects',nf(m.n)):row('Type',['Not a requirement','Requirement','Derived requirement'][O[i][2]])+row('Direct out-links',nf(deg(UP,i)+(x?x.length:0)))+row('Direct in-links',nf(deg(DOWN,i))))+'</dl>'+
+  seg('dr','Direction',[['both','Both'],['up','Affected by'],['down','Affects']],dir)+seg('hp','Distance',[[0,'All'],[1,'1 link'],[2,'2 links'],[3,'3 links']],maxHop)+'</div>'+
   section(-1,'upper objects affect it','Highest')+section(1,'lower objects are affected by it','Lowest')+
-  (!mod&&x?'<h3>'+x.length+' out-links leave this export</h3>'+x.map(t=>'<div class="path">'+esc(t)+'</div>').join(''):'');
+  (!mod&&x?'<section style="--d:#738091"><h3><b>'+x.length+'</b>out-links leave this export</h3><div class="ends">'+x.map(t=>'<p class="path">'+esc(t)+'</p>').join('')+'</div></section>':'');
  pn.scrollTop=0;pn.querySelectorAll('details').forEach(d=>d.ontoggle=()=>{if(!d.open||d.querySelector('ul'))return;const l=shownGroups[+d.dataset.g];
   d.insertAdjacentHTML('beforeend','<ul>'+l.slice(0,300).map(li).join('')+'</ul>'+(l.length>300?'<p class="path">'+nf(l.length-300)+' more, use Copy list.</p>':''))})}
 function copyList(b){const clean=s=>String(s).replace(/[\t\r\n]+/g,' '),t=['Relation\tLinks away\tLevel\tModule\tID\tText'].concat(chain.slice().sort((a,c)=>hop[a]-hop[c]||a-c).map(i=>[hop[i]<0?'Affects the selection':hop[i]>0?'Affected by the selection':'Selection',Math.abs(hop[i]),LV[lvOf(i)][0],MODS[M_[i]].path,ID(i),TX(i)].map(clean).join('\t'))).join('\n');
@@ -286,10 +289,14 @@ $('labels').onclick=e=>{const m=e.target.dataset.m;if(m!==undefined)pick(whole(+
 $('vw').onclick=e=>{const v=e.target.dataset.v;if(v)setView(v)};
 
 // ---------- Bottom bar and search ----------
-$('lv').innerHTML=LV.map((l,i)=>'<button data-l="'+i+'" aria-pressed="true" style="--c:'+l[1]+'"><i></i>'+esc(l[0])+'</button>').join('')+
- '<button id="orph" aria-pressed="false">Untraced: '+nf(orCount)+'</button><button id="hm">Show all</button><button id="an" aria-pressed="'+anim+'">Animation: '+(anim?'on':'off')+'</button><button id="ql">Quality: auto</button>';
+const cntLv=LV.map((l,v)=>MODS.reduce((a,m)=>a+(m.lv===v?m.n:0),0));
+$('lv').innerHTML=LV.map((l,i)=>'<button data-l="'+i+'" aria-pressed="true" style="--c:'+l[1]+'"><i></i><span>'+esc(l[0])+'</span><b>'+nf(cntLv[i])+'</b></button>').join('')+
+ '<button id="orph" aria-pressed="false"><i></i><span>Untraced requirements</span><b>'+nf(orCount)+'</b></button>';
+$('ml').innerHTML=[...MODS].sort((a,b)=>a.lv-b.lv||a.path.localeCompare(b.path)).map(m=>'<button data-m="'+m.i+'" title="'+esc(m.path)+'" style="--c:'+LV[m.lv][1]+'"><i></i><span>'+esc(m.name)+'</span><b>'+nf(m.n)+'</b></button>').join('');
+$('ml').onclick=e=>{const b=e.target.closest('button');if(b)pick(whole(+b.dataset.m))};
+$('opts').innerHTML='<button id="hm">Reset view</button><button id="an" aria-pressed="'+anim+'">Animation: '+(anim?'on':'off')+'</button><button id="ql">Quality: auto</button>';
 const press=(b,v)=>b.setAttribute('aria-pressed',v),lvBtn=l=>$('lv').querySelector('[data-l="'+l+'"]');
-$('lv').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+$('lv').onclick=$('opts').onclick=e=>{const b=e.target.closest('button');if(!b)return;
  if(b.id==='hm'){onlyOr=false;on.fill(true);LV.forEach((l,i)=>press(lvBtn(i),true));press($('orph'),false);dir='both';maxHop=0;pick(null);setView(view)}
  else if(b.id==='orph'){onlyOr=!onlyOr;press(b,onlyOr);pick(null)}
  else if(b.id==='an'){anim=!anim;press(b,anim);b.textContent='Animation: '+(anim?'on':'off');dirty=true}
@@ -322,7 +329,7 @@ cv.addEventListener('wheel',e=>{e.preventDefault();spin=false;goal.d=zoom(goal.d
 addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.ctrlKey||e.metaKey||e.altKey)return;const k=e.key.toLowerCase();
  if(['w','a','s','d'].includes(k)){keys.add(k);spin=false}else if(k==='escape')pick(null)});
 addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));addEventListener('blur',()=>keys.clear());addEventListener('resize',()=>{size();labels()});
-size();setView('pyramid');
+size();setView('pyramid');cam.d=goal.d;
 // LinkMap.html#HLR_12 opens the page with that object selected
 {let h='';try{h=decodeURIComponent(location.hash.slice(1))}catch(e){}const r=h?search(h,1):[];if(r.length&&ID(r[0]).toUpperCase()===h.toUpperCase())go(r[0])}
 requestAnimationFrame(loop);

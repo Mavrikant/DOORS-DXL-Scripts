@@ -3,15 +3,23 @@
 <title>DOORS link map</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="LinkMap/linkmap.css">
-/head><body>
+</head><body>
 <canvas id="cv" tabindex="0" aria-label="Three-dimensional map of the DOORS objects and their links"></canvas>
 <div id="labels"></div>
-<header><h1>DOORS link map</h1><p id="cnt">Loading...</p>
-<input id="q" type="search" placeholder="Search by ID or text" aria-label="Search by ID or text" autocomplete="off"><div id="res" hidden></div>
+<header>
+<h1>DOORS link map</h1>
 <div class="seg" id="vw" role="group" aria-label="View"><button data-v="impact">Impact</button><button data-v="pyramid">Pyramid</button><button data-v="folders">Folders</button><button data-v="modules">Modules</button></div>
-<div id="msg" role="status"></div></header>
-<footer><div id="lv"></div><p id="cap"></p>
-<p>Drag: rotate. Wheel: zoom. Shift + drag or WASD: move. Click an object or a module name. Light runs from a requirement to the objects it affects.</p></footer>
-<aside id="pn" hidden></aside><div id="tip" hidden></div>
+<div id="find"><input id="q" type="search" placeholder="Search by ID or text" aria-label="Search by ID or text" autocomplete="off"><div id="res" hidden></div></div>
+<div id="opts"></div>
+</header>
+<nav id="side" aria-label="Levels and modules">
+<h2>Levels</h2><div id="lv"></div>
+<h2>Modules</h2><div id="ml"></div>
+<p id="cap"></p>
+<p>Drag to rotate, wheel to zoom, Shift + drag or WASD to move. Click an object or a module to select it.</p>
+</nav>
+<aside id="pn" aria-label="Selection" hidden></aside>
+<footer><span id="cnt">Loading...</span><span id="msg" role="status"></span><span id="key"><i class="up"></i>Affects the selection<i class="dn"></i>Affected by the selection</span></footer>
+<div id="tip" hidden></div>
 <script src="LinkMap/linkmap.js"></script>
 </body></html>
