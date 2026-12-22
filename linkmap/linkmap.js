@@ -103,10 +103,12 @@ modules(){const pos=blank(),guide=[],lab=[],K=MODS.length,W2=new Map;
   for(const[a,b,w]of ls)for(let c=0;c<3;c++){const g=(p[b][c]-p[a][c])*.006*w;f[a][c]+=g;f[b][c]-=g}
   p.forEach((q,i)=>{const l=Math.hypot(...f[i]),m=Math.min(1,(1+5*cool)/(l||1));q.forEach((v,c)=>q[c]+=f[i][c]*m)})}
  let R=1;p.forEach((q,i)=>R=Math.max(R,Math.hypot(...q)+r[i]));const s=Math.min(3,42/R);
+ // dots smaller than the gaps between them, or the spheres of large modules turn into flat discs
+ const dot=Math.max(.05,Math.min(1.1*s,...MODS.map((m,i)=>m.n>200?2.2*r[i]*s/Math.sqrt(m.n):9)));
  MODS.forEach((m,mi)=>{const[x,y,z]=p[mi].map(v=>v*s),q=r[mi]*s;
   for(let k=0;k<m.n;k++){const i=m.first+k,h=1-2*(k+.5)/m.n,w=Math.sqrt(1-h*h),u=OR[i]?q*1.45:q;put(pos,i,x+Math.cos(k*GA)*w*u,y+h*u,z+Math.sin(k*GA)*w*u)}
   ring(guide,m.lv,x,y,z,q*1.25,.5);lab.push([m.name,m.lv,[x,y+q*1.3,z],m.n,mi])});
- return{pos,guide,lab,d:92,yaw:.5,pitch:.2,dot:clampDot(1.1*s),arc:.1,spin:1,cap:'Each sphere is a module. Modules with many links between them are pulled together. Untraced requirements float outside.'}},
+ return{pos,guide,lab,d:92,yaw:.5,pitch:.2,dot,arc:.1,spin:1,cap:'Each sphere is a module. Modules with many links between them are pulled together. Untraced requirements float outside.'}},
 impact(){const pos=VIEW.pos.slice(),guide=[],lab=[],layers=new Map;
  for(const i of chain){const h=hop[i];if(!layers.has(h))layers.set(h,new Map);const l=layers.get(h),m=M_[i];if(!l.has(m))l.set(m,[]);l.get(m).push(i)}
  let R=0,lo=0,hi=0;const ly=[...layers].map(([h,l])=>{const cs=[...l].map(([m,a])=>({m,a,r:.6*Math.sqrt(a.length)+.7}));const r=pack(cs,1.2);R=Math.max(R,r);lo=Math.max(lo,h);hi=Math.min(hi,h);return{h,cs,r}});
