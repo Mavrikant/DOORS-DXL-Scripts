@@ -54,7 +54,7 @@ function csr(from,to){const s=new Uint32Array(N+1),t=new Uint32Array(E);for(let 
 const UP=csr(EA,EB),DOWN=csr(EB,EA),deg=(g,i)=>g.s[i+1]-g.s[i];   // out-links lead up, in-links lead down
 const OR=new Uint8Array(N);let orCount=0;
 for(let i=0;i<N;i++){const m=MODS[M_[i]];if(O[i][2]===1&&m.lv>0&&m.d!==OTHER&&!deg(UP,i)&&!ext.has(i)){OR[i]=1;orCount++}}
-$('cnt').textContent=D.root+'  |  '+D.date+'  |  '+nf(N)+' objects  |  '+nf(E)+' links  |  '+MODS.length+' modules'+(D.partial?'  |  The export was cancelled, so it is incomplete':'')+(failed?'  |  '+failed+' data files could not be read':'');
+$('cnt').textContent=D.root+'  |  '+D.date+'  |  '+nf(N)+' objects  |  '+nf(E)+' links  |  '+MODS.length+' modules'+(D.partial?'  |  The export is not finished, so the map is incomplete':'')+(failed?'  |  '+failed+' data files could not be read':'');
 // ExportAllModulesIntoHTML writes <folder path>/<module>.html with an anchor X<Absolute Number> for every object
 const href=(m,i)=>m.path.split('/').filter(Boolean).map(encodeURIComponent).join('/')+'.html'+(i===undefined?'':'#X'+O[i][0]);
 

@@ -19,7 +19,9 @@
 // M. Serdar Karaman       2026-10-01  List bullets are written as a Unicode character.
 // M. Serdar Karaman       2026-12-11  Footer is redesigned as an information bar with badges.
 // M. Serdar Karaman       2026-12-22  The links are exported as an interactive link map, LinkMap.html.
-// M. Serdar Karaman       2026-12-23  An object whose text crashes DOORS is exported as plain text the next time.
+// M. Serdar Karaman       2026-12-23  An export that was stopped by a crash continues with the next module when it is
+//                                     started again. It also stops by itself before DOORS uses too much memory.
+//                                     An object that crashes DOORS twice is exported as plain text.
 //                                     No folder is skipped any more, unless it is listed in SKIP_FOLDERS.
 
 #include <utils\openModulesMemoryManagement.inc>
@@ -28,7 +30,7 @@
 pragma runLim,0 // disable timeout limit
 pragma encoding, "utf-8"
 
-string ScriptVersion = "1.5"
+string ScriptVersion = "1.6"
 
 // Modules that have a view with this name are exported with it, other modules with their default view
 const string EXPORT_VIEW_NAME = "Export"
@@ -43,6 +45,12 @@ const int IMAGE_MAX_HEIGHT = 400
 // Folders that are not exported, with everything below them. Full names, separated by semicolons,
 // for example "/Project/Archive;/Project/Old". Empty: every folder is exported.
 const string SKIP_FOLDERS = ""
+
+// The export stops between two modules when DOORS uses more than this many MB. Start it again in a new DOORS
+// to continue. DOORS 9.5 is a 32-bit program and does not give all memory back when modules are closed.
+const int MEMORY_LIMIT_MB = 1800
+// An unfinished export that is older than this many hours is not continued but started again from the first module
+const int RESUME_HOURS = 24
 
 // false: only the HTML report is exported, without the link map
 const bool EXPORT_LINK_MAP = true
@@ -232,36 +240,86 @@ Object cellTable(Object o) {
 
 /************************************
   CRASH GUARD
-  htmlText loads the text of an object into a Windows rich text control. Some texts, such as tables copied
-  from a PDF or Word file, crash that control. DXL cannot catch this: DOORS stops the script. So the object
-  that is being exported is written to ExportState.txt before htmlText is called. When the next export finds
-  such an object there, it adds the object to PlainTextObjects.txt and exports it as plain text. After a
-  second crash in the same module, all objects of that module are exported as plain text.
+  htmlText uses a hidden Windows rich text control, and DOORS sometimes crashes in it (MSFTEDIT.DLL). DXL
+  cannot catch this: DOORS stops the script. So the object that is being exported is written to
+  ExportState.txt before htmlText is called, and the next export adds it to CrashedObjects.txt. Most of these
+  crashes do not depend on the object, so it is only exported as plain text after its second crash. After
+  MODULE_CRASH_MAX crashes in one module, all objects of that module are exported as plain text.
 ************************************/
+const int MODULE_CRASH_MAX = 4
 string crashStatePath = exportRoot "\\ExportState.txt"
-string plainListPath  = exportRoot "\\PlainTextObjects.txt"
-Skip   plainObjects   = createString   // "<full module name>|<absolute number>", or "<full module name>|*"
-Skip   plainModules   = createString   // full names of the modules that have an object in plainObjects
+string crashListPath  = exportRoot "\\CrashedObjects.txt"
+Skip   crashCounts    = createString   // "<full module name>|<absolute number>" or "<full module name>" -> crashes
 Stream crashFile      = null
 string crashModName   = ""
 int    crashAbsno     = -1
 bool   crashIsPlain   = false          // the object crashAbsno is exported as plain text
 
-string moduleOfKey(string plainKey)
-// RETURNS : the module name in "<full module name>|<absolute number>", or "" if plainKey is not such a text
+string moduleOfKey(string objKey)
+// RETURNS : the module name in "<full module name>|<absolute number>", or "" if objKey is not such a text
 {
   int i
-  for (i = length(plainKey) - 1; i > 0; i--)
+  for (i = length(objKey) - 1; i > 0; i--)
   {
-    if (plainKey[i] == '|') return plainKey[0:i-1]
+    if (objKey[i] == '|') return objKey[0:i-1]
   }
   return ""
 }
 
-void loadPlainList()
+int crashCountOf(string crashKey)
 {
-  if (!fileExists_(plainListPath)) return
-  Stream listFile = read(plainListPath, CP_UTF8)
+  int crashes = 0
+  if (find(crashCounts, crashKey, crashes)) return crashes
+  return 0
+}
+
+void countCrash(string crashKey)
+{
+  int crashes = crashCountOf(crashKey) + 1
+  if (crashes > 1) delete(crashCounts, crashKey)
+  put(crashCounts, crashKey, crashes)
+}
+
+void loadCrashGuard()
+// DESCRIPTION : Reads the earlier crashes and adds the object at which the previous export crashed
+{
+  if (fileExists_(crashStatePath))
+  {
+    // the last line is the object that was being exported, or "-" if there was none
+    string lastLine = ""
+    Stream stateFile = read(crashStatePath, CP_UTF8)
+    if (!null stateFile)
+    {
+      while (true)
+      {
+        string stateLine = ""
+        stateFile >> stateLine
+        if (stateLine != "") lastLine = stateLine
+        if (end of stateFile) break
+      }
+      close stateFile
+    }
+    if (moduleOfKey(lastLine) != "")
+    {
+      print "NOTE: the previous export stopped at " lastLine "\n"
+      Stream addFile = append(crashListPath, CP_UTF8)
+      if (null addFile)
+      {
+        logError("Cannot write " crashListPath)
+      }
+      else
+      {
+        // The empty line keeps a byte order mark, if one is written, away from the name
+        addFile << "\n" lastLine "\n"
+        close addFile
+      }
+    }
+    // so that the crash is not counted again when this export stops before the first module
+    deleteFile(crashStatePath)
+  }
+
+  if (!fileExists_(crashListPath)) return
+  Stream listFile = read(crashListPath, CP_UTF8)
   if (null listFile) return
   while (true)
   {
@@ -270,52 +328,15 @@ void loadPlainList()
     string listMod = moduleOfKey(listLine)
     if (listMod != "")
     {
-      put(plainObjects, listLine, 1)
-      put(plainModules, listMod, 1)
+      countCrash(listLine)
+      countCrash(listMod)
+      int crashes = crashCountOf(listLine)
+      if (crashes == 2) print "NOTE: exported as plain text: " listLine "\n"
+      crashes = crashCountOf(listMod)
+      if (crashes == MODULE_CRASH_MAX) print "NOTE: exported as plain text: " listMod "\n"
     }
     if (end of listFile) break
   }
-  close listFile
-}
-
-void loadCrashGuard()
-// DESCRIPTION : Reads the list of plain text objects and adds the object at which the previous export crashed
-{
-  loadPlainList()
-  if (!fileExists_(crashStatePath)) return
-
-  // the last line is the object that was being exported, or "-" if there was none
-  string lastLine = ""
-  Stream stateFile = read(crashStatePath, CP_UTF8)
-  if (null stateFile) return
-  while (true)
-  {
-    string stateLine = ""
-    stateFile >> stateLine
-    if (stateLine != "") lastLine = stateLine
-    if (end of stateFile) break
-  }
-  close stateFile
-
-  string crashedMod = moduleOfKey(lastLine)
-  if (crashedMod == "") return
-
-  int found = 0
-  string plainKey = lastLine
-  if (find(plainModules, crashedMod, found)) plainKey = crashedMod "|*"
-  print "NOTE: the previous export stopped at " lastLine "\n"
-  print "NOTE: exported as plain text from now on: " plainKey "\n"
-  print "NOTE: remove the line from " plainListPath " to undo this\n"
-  put(plainObjects, plainKey, 1)
-  put(plainModules, crashedMod, 1)
-
-  Stream listFile = append(plainListPath, CP_UTF8)
-  if (null listFile)
-  {
-    logError("Cannot write " plainListPath)
-    return
-  }
-  listFile << plainKey "\n"
   close listFile
 }
 
@@ -347,16 +368,29 @@ bool isPlainObject(Object obj)
   if (objAbsno == crashAbsno) return crashIsPlain
 
   crashAbsno = objAbsno
-  string plainKey = crashModName "|" objAbsno ""
+  string objKey = crashModName "|" objAbsno ""
   if (!null crashFile)
   {
-    crashFile << plainKey "\n"
+    crashFile << objKey "\n"
     flush crashFile
   }
-  int found = 0
-  crashIsPlain = find(plainObjects, plainKey, found)
-  if (!crashIsPlain) crashIsPlain = find(plainObjects, crashModName "|*", found)
+  int crashes = crashCountOf(objKey)
+  crashIsPlain = (crashes >= 2)
+  crashes = crashCountOf(crashModName)
+  if (crashes >= MODULE_CRASH_MAX) crashIsPlain = true
   return crashIsPlain
+}
+
+bool needsPlainText(Object obj, string attributeName)
+// DESCRIPTION : Must be called before every htmlText of an attribute, like isPlainObject
+// RETURNS : true if htmlText must not be called, or if it is not needed because the attribute is empty.
+//           Every call that is saved is one chance less to crash.
+{
+  if (isPlainObject(obj)) return true
+  if (!canRead(obj.attributeName)) return false
+  if (!(null obj.attributeName)) return false
+  if (containsOle(obj.attributeName)) return false
+  return true
 }
 
 void plainToHtml(Buffer b, string s)
@@ -576,7 +610,7 @@ bool dumpHeading(Object obj, bool addNumber) {
   current = module obj
   if (exists attribute AHeading)
   {
-    if (isPlainObject(obj))
+    if (needsPlainText(obj, AHeading))
     {
       string plainText = ""
       if (canRead(obj.AHeading)) plainText = obj.AHeading ""
@@ -628,7 +662,7 @@ bool dumpBody(Object obj) {
     {
         bool hasOle = false
         if (canRead(obj.ALongText)) hasOle = containsOle(obj.ALongText)
-        if (isPlainObject(obj))
+        if (needsPlainText(obj, ALongText))
         {
           string plainText = ""
           if (canRead(obj.ALongText)) plainText = obj.ALongText ""
@@ -699,7 +733,7 @@ bool dumpTableAttributes (Object obj)
             return false
         }
         bool hasOle = containsOle(obj.attributeName)
-        if (isPlainObject(obj))
+        if (needsPlainText(obj, attributeName))
         {
           string plainText = ""
           if (canRead(obj.attributeName)) plainText = obj.attributeName ""
@@ -1146,7 +1180,7 @@ void do_htmltable (Module m) {
         else 
         {
           setempty tb
-          if (isPlainObject(obj))
+          if (needsPlainText(obj, AHeading))
           {
             string plainText = ""
             if (canRead(obj.AHeading)) plainText = obj.AHeading ""
@@ -1813,8 +1847,11 @@ void copyViewerFile(string sourceDir, string fileName, string targetDir)
   if ((!null err) && (err != "")) logError("Cannot copy " viewerFile ": " err)
 }
 
-void finishLinkMap(string rootName)
-// DESCRIPTION : Writes the list of the modules and copies the viewer. It is called after the last module.
+bool viewerCopied = false
+
+void writeLinkMap(string rootName, bool isPartial)
+// DESCRIPTION : Writes the list of the modules and copies the viewer. It is called after every module, so that
+//               the link map can be used even if the export stops.
 {
   string indexPath = mapDir "index.js"
   Stream indexFile = write(indexPath, CP_UTF8)
@@ -1833,7 +1870,7 @@ void finishLinkMap(string rootName)
   addJsString(b, exportDateText, 0)
   b += ",levels:"
   addJsString(b, LINK_MAP_LEVELS, 0)
-  if (exportCancelled)
+  if (isPartial)
   {
     b += ",partial:true"
   }
@@ -1857,13 +1894,133 @@ void finishLinkMap(string rootName)
   close indexFile
   delete b
 
+  if (viewerCopied) return
+  viewerCopied = true
   // Two statements, see exportRoot
   string viewerDir = getenv("DOORSHOME")
   viewerDir = viewerDir "\\lib\\dxl\\addins\\user\\linkmap\\"
   copyViewerFile(viewerDir, "LinkMap.html", exportRoot "\\")
   copyViewerFile(viewerDir, "linkmap.css", mapDir)
   copyViewerFile(viewerDir, "linkmap.js", mapDir)
-  print "Link map: " exportRoot "\\LinkMap.html\n"
+}
+
+/************************************
+  CONTINUE AN UNFINISHED EXPORT
+  ExportProgress.txt is written after every module and deleted at the end of the export. If it exists at the
+  start, the previous export has stopped, and the modules in it are not exported again. Every line is a letter,
+  a vertical bar and a value:
+    F = folder of the export, T = time of the last module in seconds, N = module name, in the order of
+    the indexes of the link map, E = index in the link map of an exported module, D = finished module
+************************************/
+string resumePath    = exportRoot "\\ExportProgress.txt"
+Skip   doneModules   = createString   // full names of the finished modules
+int    doneCount     = 0
+int    savedNames    = 0              // number of module names of the link map that are in the file
+int    savedExported = 0              // length of mapExported that is in the file
+
+bool canResume(string rootName)
+// RETURNS : true if the file belongs to an export of the same folder that is not too old
+{
+  if (!fileExists_(resumePath)) return false
+  Stream resumeFile = read(resumePath, CP_UTF8)
+  if (null resumeFile) return false
+  bool sameFolder = false
+  int savedTime = 0
+  while (true)
+  {
+    string resumeLine = ""
+    resumeFile >> resumeLine
+    if (length(resumeLine) > 2)
+    {
+      string lineKind = resumeLine[0:1]
+      string lineValue = resumeLine[2:]
+      if ((lineKind == "F|") && (lineValue == rootName)) sameFolder = true
+      if (lineKind == "T|") savedTime = intOf(lineValue)
+    }
+    if (end of resumeFile) break
+  }
+  close resumeFile
+  int nowTime = intOf(today())
+  return sameFolder && ((nowTime - savedTime) < (RESUME_HOURS * 3600))
+}
+
+void loadProgress(string rootName)
+{
+  if (canResume(rootName))
+  {
+    Stream resumeFile = read(resumePath, CP_UTF8)
+    while (true)
+    {
+      string resumeLine = ""
+      resumeFile >> resumeLine
+      if (length(resumeLine) > 2)
+      {
+        string lineKind = resumeLine[0:1]
+        string lineValue = resumeLine[2:]
+        if (lineKind == "N|")
+        {
+          mapIndexOf(lineValue)
+        }
+        else if (lineKind == "E|")
+        {
+          mapExported += lineValue
+          mapExported += ","
+        }
+        else if (lineKind == "D|")
+        {
+          put(doneModules, lineValue, 1)
+          doneCount++
+        }
+      }
+      if (end of resumeFile) break
+    }
+    close resumeFile
+    savedNames = mapIndexCount
+    savedExported = length(mapExported)
+    print "NOTE: the previous export is continued, " doneCount " modules are already exported\n"
+    print "NOTE: delete " resumePath " to start from the first module\n"
+    return
+  }
+
+  Stream newFile = write(resumePath, CP_UTF8)
+  if (null newFile)
+  {
+    logError("Cannot write " resumePath)
+    return
+  }
+  newFile << "\nF|" rootName "\n"
+  close newFile
+}
+
+void saveProgress(string fullModName)
+// DESCRIPTION : Called when a module is finished
+{
+  Stream resumeFile = append(resumePath, CP_UTF8)
+  if (null resumeFile)
+  {
+    logError("Cannot write " resumePath)
+    return
+  }
+  resumeFile << "\n"
+  while (savedNames < mapIndexCount)
+  {
+    string indexedName = ""
+    find(mapNames, savedNames, indexedName)
+    resumeFile << "N|" indexedName "\n"
+    savedNames++
+  }
+  int newLength = length(mapExported)
+  if (newLength > savedExported)
+  {
+    // without the comma at the end
+    string newExported = mapExported[savedExported : newLength - 2]
+    resumeFile << "E|" newExported "\n"
+    savedExported = newLength
+  }
+  int nowTime = intOf(today())
+  resumeFile << "T|" nowTime "\n"
+  resumeFile << "D|" fullModName "\n"
+  close resumeFile
 }
 
 void do_export_file(string inModName) {
@@ -2015,6 +2172,7 @@ if (exportLinkMap && !makeDirs(exportRoot "\\LinkMap")) {
 }
 string exportFolderName = fullName(current Folder)
 loadCrashGuard()
+loadProgress(exportFolderName)
 initNotDisplayedOpenModules()   // modules that are open before the export are not closed by it
 
 if (!isBatch()) {
@@ -2025,23 +2183,41 @@ if (!isBatch()) {
 }
 
 int exportedCount = 0
+bool exportPaused = false   // stopped because of the memory, the next export continues
 string modName
 for modName in skpModules do
 {
+  int doneFlag = 0
+  if (find(doneModules, modName, doneFlag))
+  {
+    exportedCount++
+    if (!null progressDB) progressStep(exportedCount)
+    continue
+  }
+
+  // The modules are not closed to free memory: DOORS can crash in its rich text control when it closes them.
+  // The export stops instead, and continues in a new DOORS.
+  int memoryUsage = getMemoryUsage()
+  if (memoryUsage > MEMORY_LIMIT_MB)
+  {
+    // doneCount is the number of modules of the earlier runs. A run exports at least one module.
+    if (exportedCount > doneCount)
+    {
+      print "DOORS uses " memoryUsage " MB of memory\n"
+      exportPaused = true
+      break
+    }
+  }
+
   if (progressCheck(modName)) break
   print modName "\n"
   do_export_file(modName)
   exportedCount++
-  if (!null progressDB) progressStep(exportedCount)
-
-  // Linked modules stay open so that the next modules can reuse them. They are closed when DOORS uses too much memory.
-  iCountForMemCheck = ITERATION_STEP_SIZE
-  if (checkMemoryAndCloseModules(false)) {
-    int memoryUsage = getMemoryUsage()
-    print "WARNING: DOORS memory usage is still " memoryUsage " MB after closing modules\n"
-  }
-
   if (exportCancelled) break
+
+  saveProgress(modName)
+  if (exportLinkMap) writeLinkMap(exportFolderName, true)
+  if (!null progressDB) progressStep(exportedCount)
 }
 
 if (!null progressDB) {
@@ -2049,11 +2225,22 @@ if (!null progressDB) {
   destroy progressDB
   progressDB = null
 }
-if (exportLinkMap) finishLinkMap(exportFolderName)
-closeNotDisplayedOpenedModules()
+if (exportLinkMap)
+{
+  writeLinkMap(exportFolderName, exportCancelled || exportPaused)
+  print "Link map: " exportRoot "\\LinkMap.html\n"
+}
 if (fileExists_(crashStatePath)) deleteFile(crashStatePath)
+if (!exportPaused && !exportCancelled && fileExists_(resumePath)) deleteFile(resumePath)
 delete skpModules
 
 if (exportCancelled) print "Export cancelled by the user\n"
 print exportedCount " of " moduleCount " modules exported to " exportRoot "\n"
+if (exportPaused)
+{
+  print "THE EXPORT IS NOT FINISHED. Close DOORS, open it again and start the export again to continue.\n"
+}
 print dateOf(intOf(today()))
+
+// This is the last step because DOORS can crash when it closes many modules. The export is complete by now.
+if (!exportPaused) closeNotDisplayedOpenedModules()

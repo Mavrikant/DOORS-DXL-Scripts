@@ -110,13 +110,23 @@ It exports every formal module in the current folder, its subfolders and sub-pro
 - **Pictures:** pictures larger than 600×400 px are shown smaller in the table, keeping their proportions. Clicking one shows it enlarged on the same page; a click anywhere or the Esc key closes it. The limits are `IMAGE_MAX_WIDTH` and `IMAGE_MAX_HEIGHT` at the top of the script.
 - **Progress:** when run interactively, a progress window shows the current module and has a **Cancel** button. After a cancel, the export stops within 100 objects, and the HTML file of the module being exported is left incomplete.
 - **Errors:** problems (a folder that cannot be created, a picture that cannot be exported, ...) are printed to the DXL output as `ERROR:` lines instead of dialog boxes, so a batch run never waits for a click.
-- **Crashes in rich text:** some texts, for example tables copied from a PDF, crash the Windows rich text control that DOORS uses, and DOORS then stops the script (`EXCEPTION_ACCESS_VIOLATION in module MSFTEDIT.DLL`). Restart DOORS and run the export again: the object at which it stopped is then exported as plain text, and after a second crash in the same module the whole module is. These objects are listed in ```DoorsExport\PlainTextObjects.txt```; delete a line to export the object normally again. Stopping DOORS during an export also adds the current object to the list.
+- **Continuing:** DOORS sometimes crashes in its Windows rich text control (`EXCEPTION_ACCESS_VIOLATION in module MSFTEDIT.DLL`), and a script cannot prevent that. Close DOORS, open it again and start the export again in the same folder: it continues after the last finished module, also after a cancel. This works for 24 hours (`RESUME_HOURS`); delete ```DoorsExport\ExportProgress.txt``` to start from the first module. An object at which DOORS crashes twice is exported as plain text, and so is a whole module after four crashes. The crashes are listed in ```DoorsExport\CrashedObjects.txt```; delete a line to forget it.
 - **Skipped folders:** the folders in the `SKIP_FOLDERS` constant at the top of the script are not exported. It is empty by default, so every folder is exported.
-- **Memory:** linked modules stay open between modules so they are not loaded again. They are closed when DOORS uses more than 1000 MB (DOORS's `MEM_LEVEL_CLOSE` environment variable changes this limit) and at the end of the export.
+- **Memory:** DOORS 9.5 is a 32-bit program and does not give all memory back when modules are closed. The export therefore stops between two modules when DOORS uses more than 1800 MB (`MEMORY_LIMIT_MB`) and prints `THE EXPORT IS NOT FINISHED`. Close DOORS, open it again and start the export again to continue. Linked modules stay open until the end of the export.
 
 The following batch command can be used with **Task Scheduler** to periodically export modules.
 
 ```"C:\Program Files (x86)\IBM\Rational\DOORS\9.5\bin\doors.exe" -u "USERNAME" -P "PASSWORD" -p "PROJECT_NAME" -b "addins\user\ExportAllModulesIntoHTML.dxl" -W```
+
+A large folder needs more than one run. This batch file starts the export again until it is finished, at most 20 times:
+
+```bat
+@echo off
+for /L %%i in (1,1,20) do (
+  "C:\Program Files (x86)\IBM\Rational\DOORS\9.5\bin\doors.exe" -u "USERNAME" -P "PASSWORD" -p "PROJECT_NAME" -b "addins\user\ExportAllModulesIntoHTML.dxl" -W
+  if not exist "%USERPROFILE%\Desktop\DoorsExport\ExportProgress.txt" exit /b
+)
+```
 
 HTML reports can be served using Python's simple HTTP server command: ```python -m http.server 1111```.
 
