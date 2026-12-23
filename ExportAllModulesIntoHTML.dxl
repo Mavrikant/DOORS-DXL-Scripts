@@ -57,7 +57,7 @@ const bool EXPORT_LINK_MAP = true
 // The levels of the link map from top to bottom, as "level name:text,text;level name:text". A module belongs to
 // the first level that has one of its texts in the module name, upper and lower case are the same.
 // Modules that match no level are put on a level named "Other" at the bottom.
-const string LINK_MAP_LEVELS = "System:SYS,SSS;PIDS / ICD:PIDS,ICD;HLR:HLR;LLR:LLR;Test:TEST,TST"
+const string LINK_MAP_LEVELS = "System:SYS,SSS;PIDS / ICD:PIDS,ICD;HLR:HLR;LLR:LLR;Code:SCIND,FCIND;Test:TEST,TST"
 // Longer texts are cut to this many bytes in the link map
 const int LINK_MAP_TEXT_MAX = 300
 
