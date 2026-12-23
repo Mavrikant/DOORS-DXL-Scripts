@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Start page for the output of ExportAllModulesIntoHTML.dxl.
-  Run in this folder:  python -m http.server 8000      Then open:  http://localhost:8000
+  Run in this folder:  python -m http.server 1111      Then open:  http://localhost:1111
 
   The module list is read from the server's folder listings, so new exports appear after a page reload.
   The server shows this page instead of the listing of the top folder, so the export writes the names of the
@@ -148,7 +148,7 @@ document.getElementById("collapse").addEventListener("click", () => setAll(false
   search.value = new URLSearchParams(location.search).get("q") || "";
   if (location.protocol === "file:") {
     statusLine.className = "error";
-    statusLine.textContent = "Run \"python -m http.server 8000\" in this folder, then open http://localhost:8000";
+    statusLine.textContent = "Run \"python -m http.server 1111\" in this folder, then open http://localhost:1111";
     return;
   }
   if (typeof PROJECTS === "undefined") {
