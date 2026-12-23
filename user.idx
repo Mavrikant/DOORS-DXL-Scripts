@@ -19,7 +19,7 @@ ModuleStats __ Show module outline with object counts
 ExportTraceMatrix __ Export traceability matrix to CSV
 FolderStats __ Export folder statistics to CSV
 ExportToJSON __ Export module to JSON
-ExportAllModulesIntoHTML __ Export all modules in folder to HTML
+ExportAllModulesIntoHTML __ Export folder to HTML report and link map
 ---------------------------
 CopyLinks __ Copy links to another object
 DeleteOutlinksOnDeletedObjects __ Delete out-links of deleted objects

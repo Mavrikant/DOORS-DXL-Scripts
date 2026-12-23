@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<!--
+  Start page for the output of ExportAllModulesIntoHTML.dxl.
+  Run in this folder:  python -m http.server 1111      Then open:  http://localhost:1111
+
+  The module list is read from the server's folder listings, so new exports appear after a page reload.
+  The server shows this page instead of the listing of the top folder, so the export writes the names of the
+  top folders to projects.js.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DOORS Export</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 "Segoe UI", Verdana, sans-serif; color: #1f2d2a; background: #f7faf9; }
+  main { max-width: 900px; margin: 0 auto; padding: 0 16px 40px; }
+  header { position: sticky; top: 0; padding: 16px 0 12px; background: #f7faf9; border-bottom: 3px solid rgb(0, 212, 160); }
+  h1 { margin: 0 0 10px; font-size: 20px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; }
+  input { flex: 1 1 260px; padding: 8px 12px; font: inherit; border: 1px solid #8a9a97; border-radius: 6px; }
+  button, .button { padding: 8px 12px; font: inherit; color: inherit; background: #fff; border: 1px solid #8a9a97; border-radius: 6px; cursor: pointer; text-decoration: none; }
+  [hidden] { display: none !important; }
+  button:hover, .button:hover { background: #e3f5f0; }
+  #status { margin: 10px 0; color: #4a5a57; }
+  #status.error { color: #a3123a; }
+  details > div { margin-left: 9px; padding-left: 14px; border-left: 1px solid #d5dfdc; }
+  summary { padding: 3px 6px; font-weight: 600; cursor: pointer; border-radius: 4px; }
+  summary span { font-weight: normal; color: #5f706c; }
+  #tree a { display: block; padding: 3px 6px; color: #00694f; text-decoration: none; border-radius: 4px; overflow-wrap: anywhere; }
+  summary:hover, #tree a:hover { background: #e3f5f0; }
+  footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; margin-top: 32px; padding-top: 12px; border-top: 1px solid #d5dfdc; font-size: 13px; color: #4a5a57; }
+  footer a { color: #00694f; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>DOORS Export</h1>
+    <div class="bar">
+      <input id="search" type="search" placeholder="Search modules or folders, e.g. software hlr" aria-label="Search modules or folders" autofocus>
+      <button id="expand" type="button">Expand all</button>
+      <button id="collapse" type="button">Collapse all</button>
+      <a class="button" id="map" href="LinkMap.html">Link map</a>
+    </div>
+  </header>
+  <p id="status" role="status">Loading modules…</p>
+  <div id="tree"></div>
+  <footer>
+    <span>Developed by <a href="https://karaman.dev" target="_blank" rel="noopener">Karaman.dev</a></span>
+    <span>Contact: <a href="mailto:serdar@karaman.dev">serdar@karaman.dev</a></span>
+  </footer>
+</main>
+
+<script src="projects.js"></script>
+<script>
+const search = document.getElementById("search");
+const statusLine = document.getElementById("status");
+const treeBox = document.getElementById("tree");
+const failed = [];
+let projects = [];
+
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
+
+// Reads a folder and its sub-folders from the server's directory listing.
+async function readFolder(url, name, path) {
+  const folder = { name, path, folders: [], modules: [] };
+  try {
+    const res = await fetch(url, { cache: "no-cache" });
+    if (!res.ok) throw new Error(res.status);
+    const page = new DOMParser().parseFromString(await res.text(), "text/html");
+    const subFolders = [];
+    for (const a of page.querySelectorAll("li > a[href]")) {
+      const href = a.getAttribute("href");
+      if (href.startsWith(".") || href.startsWith("/")) continue;
+      const label = decodeURIComponent(href);
+      if (href.endsWith("/")) {
+        const sub = label.slice(0, -1);
+        subFolders.push(readFolder(url + href, sub, path + "/" + sub));
+      } else if (/\.html$/i.test(label)) {
+        const mod = label.replace(/\.html$/i, "");
+        folder.modules.push({ name: mod, url: url + href, path: path + "/" + mod });
+      }
+    }
+    folder.folders = (await Promise.all(subFolders)).sort(byName);
+    folder.modules.sort(byName);
+  } catch (e) {
+    failed.push(path);
+  }
+  return folder;
+}
+
+// Builds the tree for the modules whose path contains every search word. Returns null if there are none.
+function buildFolder(folder, words, depth) {
+  const box = document.createElement("div");
+  let count = 0;
+  for (const sub of folder.folders) {
+    const built = buildFolder(sub, words, depth + 1);
+    if (built) { box.append(built.node); count += built.count; }
+  }
+  for (const mod of folder.modules) {
+    const path = mod.path.toLowerCase();
+    if (!words.every(w => path.includes(w))) continue;
+    const a = document.createElement("a");
+    a.href = mod.url;
+    a.textContent = mod.name;
+    box.append(a);
+    count++;
+  }
+  if (!count) return null;
+
+  const node = document.createElement("details");
+  node.open = words.length > 0 || depth === 0;
+  const summary = document.createElement("summary");
+  const number = document.createElement("span");
+  number.textContent = " (" + count + ")";
+  summary.append(folder.name, number);
+  node.append(summary, box);
+  return { node, count };
+}
+
+function render() {
+  const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+  const built = projects.map(p => buildFolder(p, words, 0)).filter(Boolean);
+  const count = built.reduce((sum, b) => sum + b.count, 0);
+  treeBox.replaceChildren(...built.map(b => b.node));
+
+  statusLine.className = failed.length ? "error" : "";
+  statusLine.textContent = (count || !words.length ? count + " modules" : "No modules match your search") +
+    (failed.length ? ". Could not read: " + failed.join(", ") : "");
+}
+
+function setAll(open) {
+  for (const d of treeBox.querySelectorAll("details")) d.open = open;
+}
+
+search.addEventListener("input", () => {
+  // Kept in the address, so the search is still there after going back from a module
+  history.replaceState(null, "", search.value ? "?q=" + encodeURIComponent(search.value) : location.pathname);
+  render();
+});
+document.getElementById("expand").addEventListener("click", () => setAll(true));
+document.getElementById("collapse").addEventListener("click", () => setAll(false));
+
+(async () => {
+  search.value = new URLSearchParams(location.search).get("q") || "";
+  if (location.protocol === "file:") {
+    statusLine.className = "error";
+    statusLine.textContent = "Run \"python -m http.server 1111\" in this folder, then open http://localhost:1111";
+    return;
+  }
+  if (typeof PROJECTS === "undefined") {
+    statusLine.className = "error";
+    statusLine.textContent = "projects.js is missing. Run \"Export all modules in folder to HTML\" in DOORS first.";
+    return;
+  }
+  // The link map is missing when it is turned off in the export script
+  fetch("LinkMap.html", { method: "HEAD" }).then(r => { document.getElementById("map").hidden = !r.ok; }, () => {});
+  projects = await Promise.all(PROJECTS.map(p => readFolder("/" + encodeURIComponent(p) + "/", p, p)));
+  render();
+})();
+</script>
+</body>
+</html>

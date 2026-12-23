@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>DOORS link map</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="LinkMap/linkmap.css">
+<style>footer .by,#key,#key i{flex:none}.home{width:74px;color:var(--acc2);text-decoration:none;white-space:nowrap}.home:hover{text-decoration:underline}h1{width:calc(var(--side) - 118px)}</style>
+</head><body>
+<div id="intro"><div id="tower" aria-hidden="true"></div><strong>DOORS link map</strong><div id="bar" aria-hidden="true"><i></i></div><p id="stage" role="status">Loading...</p>
+<p class="by">Developed by <a href="https://karaman.dev" target="_blank" rel="noopener">Karaman.dev</a></p></div>
+<canvas id="cv" tabindex="0" aria-label="Three-dimensional map of the DOORS objects and their links"></canvas>
+<div id="labels"></div>
+<header>
+<a class="home" href="index.html">&larr; Modules</a>
+<h1>DOORS link map</h1>
+<div class="seg" id="vw" role="group" aria-label="View"><button data-v="impact">Impact</button><button data-v="pyramid">Pyramid</button><button data-v="folders">Folders</button><button data-v="modules">Modules</button></div>
+<div id="find"><input id="q" type="search" placeholder="Search by ID or text" aria-label="Search by ID or text" autocomplete="off"><div id="res" hidden></div></div>
+<div id="opts"></div>
+</header>
+<nav id="side" aria-label="Levels and modules">
+<h2>Levels</h2><div id="lv"></div>
+<h2>Modules</h2><div id="ml"></div>
+<p id="cap"></p>
+<p>Drag to rotate, wheel to zoom, Shift + drag or WASD to move. Click an object or a module to select it.</p>
+</nav>
+<aside id="pn" aria-label="Selection" hidden></aside>
+<footer><span id="cnt">Loading...</span><span id="msg" role="status"></span><span id="key"><i class="up"></i>Affects the selection<i class="dn"></i>Affected by the selection</span><span class="by">Developed by <a href="https://karaman.dev" target="_blank" rel="noopener">Karaman.dev</a> | <a href="mailto:serdar@karaman.dev">serdar@karaman.dev</a></span></footer>
+<div id="tip" hidden></div>
+<script src="LinkMap/linkmap.js"></script>
+</body></html>

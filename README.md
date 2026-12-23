@@ -36,7 +36,7 @@ Every script appears in the **User** menu of a module window. `user.idx` gives e
 | [Export Trace Matrix](#export-trace-matrix) | `ExportTraceMatrix.dxl` | Export traceability matrix to CSV | |
 | [Folder Stats](#folder-stats) | `FolderStats.dxl` | Export folder statistics to CSV | |
 | [Export to JSON](#export-to-json) | `ExportToJSON.dxl` | Export module to JSON | |
-| [Export All Modules into HTML](#export-all-modules-into-html) | `ExportAllModulesIntoHTML.dxl` | Export all modules in folder to HTML | |
+| [Export All Modules into HTML](#export-all-modules-into-html) | `ExportAllModulesIntoHTML.dxl` | Export folder to HTML report and link map | |
 | [Copy Links](#copy-links) | `CopyLinks.dxl` | Copy links to another object | |
 | [Delete Outlinks on Deleted Objects](#delete-outlinks-on-deleted-objects) | `DeleteOutlinksOnDeletedObjects.dxl` | Delete out-links of deleted objects | |
 | [Purge Deleted Objects](#purge-deleted-objects) | `PurgeDeletedObjects.dxl` | Purge deleted objects permanently | |
@@ -110,13 +110,51 @@ It exports every formal module in the current folder, its subfolders and sub-pro
 - **Pictures:** pictures larger than 600×400 px are shown smaller in the table, keeping their proportions. Clicking one shows it enlarged on the same page; a click anywhere or the Esc key closes it. The limits are `IMAGE_MAX_WIDTH` and `IMAGE_MAX_HEIGHT` at the top of the script.
 - **Progress:** when run interactively, a progress window shows the current module and has a **Cancel** button. After a cancel, the export stops within 100 objects, and the HTML file of the module being exported is left incomplete.
 - **Errors:** problems (a folder that cannot be created, a picture that cannot be exported, ...) are printed to the DXL output as `ERROR:` lines instead of dialog boxes, so a batch run never waits for a click.
-- **Memory:** linked modules stay open between modules so they are not loaded again. They are closed when DOORS uses more than 1000 MB (DOORS's `MEM_LEVEL_CLOSE` environment variable changes this limit) and at the end of the export.
+- **Continuing:** DOORS sometimes crashes in its Windows rich text control (`EXCEPTION_ACCESS_VIOLATION in module MSFTEDIT.DLL`), and a script cannot prevent that. Close DOORS, open it again and start the export again in the same folder: it continues after the last finished module, also after a cancel. This works for 24 hours (`RESUME_HOURS`); delete ```DoorsExport\ExportProgress.txt``` to start from the first module. An object at which DOORS crashes twice is exported as plain text, and so is a whole module after four crashes. The crashes are listed in ```DoorsExport\CrashedObjects.txt```; delete a line to forget it.
+- **Skipped folders:** the folders in the `SKIP_FOLDERS` constant at the top of the script are not exported. It is empty by default, so every folder is exported.
+- **Memory:** DOORS 9.5 is a 32-bit program and does not give all memory back when modules are closed. The export therefore stops between two modules when DOORS uses more than 2600 MB (`MEMORY_LIMIT_MB`) and prints `THE EXPORT IS NOT FINISHED`. Close DOORS, open it again and start the export again to continue. Linked modules stay open until the end of the export.
 
 The following batch command can be used with **Task Scheduler** to periodically export modules.
 
 ```"C:\Program Files (x86)\IBM\Rational\DOORS\9.5\bin\doors.exe" -u "USERNAME" -P "PASSWORD" -p "PROJECT_NAME" -b "addins\user\ExportAllModulesIntoHTML.dxl" -W```
 
-HTML reports can be served using Python's simple HTTP server command: ```python -m http.server 1111```.
+A large folder needs more than one run. This batch file starts the export again until it is finished, at most 20 times:
+
+```bat
+@echo off
+for /L %%i in (1,1,20) do (
+  "C:\Program Files (x86)\IBM\Rational\DOORS\9.5\bin\doors.exe" -u "USERNAME" -P "PASSWORD" -p "PROJECT_NAME" -b "addins\user\ExportAllModulesIntoHTML.dxl" -W
+  if not exist "%USERPROFILE%\Desktop\DoorsExport\ExportProgress.txt" exit /b
+)
+```
+
+##### Start page
+
+HTML reports can be served using Python's simple HTTP server. Run ```python -m http.server 1111``` in the ```DoorsExport``` folder and open ```http://localhost:1111```. Other computers on the network can open it too, unless ```--bind 127.0.0.1``` is added.
+
+The export writes the start page, ```index.html```: a tree of all exported modules with a search box and a link to the link map. It reads the folders from the server, so it does not work when it is opened from the disk. The names of the top folders are in ```projects.js```, which every export writes again. ```index.html``` is copied from the ```linkmap``` folder of this repo, and an older ```index.html``` in the export folder is replaced.
+
+##### Link map
+
+The same export writes ```LinkMap.html``` next to the report: an interactive 3D map of all objects and links, made for impact analysis. Open it in a browser with WebGL 2 (a current Edge, Chrome or Firefox). It works from the disk and over HTTP.
+
+- **Impact:** the selected object is in the middle, everything that affects it is above it and everything that it affects is below it, one ring per link. Select a top requirement to see what it affects down to the lowest level, or a low-level one to see what affects it from above.
+- **Pyramid:** one floor per level, one strip per module.
+- **Folders:** the folder hierarchy of DOORS as nested circles.
+- **Modules:** one sphere per module, pulled together by the number of links between them.
+
+The left panel lists the levels, which can be hidden, and the modules. Click an object, or a module on the map or in the list, to select it in any view. Links to the objects that affect the selection are orange, links to the objects that it affects are blue. The right panel counts the affected objects per module and lists them, and limits the analysis to one direction or to 1, 2 or 3 links. **Copy list** copies the whole list so that it can be pasted into Excel. **Open report** opens the object in the HTML report. ```LinkMap.html#HLR_12``` opens the map with that object selected.
+
+- **Direction:** an out-link leads to the upper object, as in the other scripts. A change is followed from the upper object to the objects that link to it.
+- **Levels:** the level of a module is found from its name with the `LINK_MAP_LEVELS` constant at the top of the script: PTS / Standards (`PTS`, `ARINC`, `DO-`, `ED-`, `WG-`), System, PIDS / ICD (also `IRD`, `SIRD`, `HIRD` and `HRD`), HLR, LLR, Code (`SCInd`, `FCInd`) and Test (`TEST`, `TST`, `ATP`, `VTP`, `HTP`, `LLTC`, `HLTC`). A module that matches no level is put on a level named `Other`.
+- **Exported objects:** the requirements, and every other object that has a link. In a module without a `Req` attribute, every object that has a text counts as a requirement.
+- **Untraced:** a requirement below the top level that is not derived (`Req` is not `D`) and has no out-link. The level `Other` is not checked.
+- **Links to modules outside the folder** are listed in the panel but not followed, so export a folder that contains all levels.
+- **Files:** the data is in the ```LinkMap``` folder next to the page, two files per module. Copy the page and this folder together. The viewer is copied from the ```linkmap``` folder of this repo, so install that folder too.
+- **Opening screen:** an animation shows the loading progress for about 3 seconds. A click or any key skips it. It is not animated when the system asks for less motion.
+- **Speed:** **Quality: auto** lowers the quality when the graphics card cannot keep up. **Animation** can be turned off.
+
+Set `EXPORT_LINK_MAP` to `false` to export only the report.
 
 #### Export to JSON
 
