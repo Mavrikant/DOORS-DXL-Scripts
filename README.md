@@ -111,7 +111,7 @@ It exports every formal module in the current folder, its subfolders and sub-pro
 - **Progress:** when run interactively, a progress window shows the current module and has a **Cancel** button. After a cancel, the export stops within 100 objects, and the HTML file of the module being exported is left incomplete.
 - **Errors:** problems (a folder that cannot be created, a picture that cannot be exported, ...) are printed to the DXL output as `ERROR:` lines instead of dialog boxes, so a batch run never waits for a click.
 - **Crashes in rich text:** some texts, for example tables copied from a PDF, crash the Windows rich text control that DOORS uses, and DOORS then stops the script (`EXCEPTION_ACCESS_VIOLATION in module MSFTEDIT.DLL`). Restart DOORS and run the export again: the object at which it stopped is then exported as plain text, and after a second crash in the same module the whole module is. These objects are listed in ```DoorsExport\PlainTextObjects.txt```; delete a line to export the object normally again. Stopping DOORS during an export also adds the current object to the list.
-- **Skipped folders:** the folders in the `SKIP_FOLDERS` constant at the top of the script are not exported.
+- **Skipped folders:** the folders in the `SKIP_FOLDERS` constant at the top of the script are not exported. It is empty by default, so every folder is exported.
 - **Memory:** linked modules stay open between modules so they are not loaded again. They are closed when DOORS uses more than 1000 MB (DOORS's `MEM_LEVEL_CLOSE` environment variable changes this limit) and at the end of the export.
 
 The following batch command can be used with **Task Scheduler** to periodically export modules.

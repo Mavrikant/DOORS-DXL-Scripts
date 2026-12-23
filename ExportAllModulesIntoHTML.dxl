@@ -20,7 +20,7 @@
 // M. Serdar Karaman       2026-12-11  Footer is redesigned as an information bar with badges.
 // M. Serdar Karaman       2026-12-22  The links are exported as an interactive link map, LinkMap.html.
 // M. Serdar Karaman       2026-12-23  An object whose text crashes DOORS is exported as plain text the next time.
-//                                     The folders that are not exported are listed in SKIP_FOLDERS.
+//                                     No folder is skipped any more, unless it is listed in SKIP_FOLDERS.
 
 #include <utils\openModulesMemoryManagement.inc>
 #include <utils\doctools/itfutil.inc>
@@ -40,8 +40,9 @@ const int FLUSH_SIZE = 65536
 const int IMAGE_MAX_WIDTH  = 600
 const int IMAGE_MAX_HEIGHT = 400
 
-// Folders that are not exported, with everything below them. Full names, separated by semicolons.
-const string SKIP_FOLDERS = "/RNE/System/Standards"
+// Folders that are not exported, with everything below them. Full names, separated by semicolons,
+// for example "/Project/Archive;/Project/Old". Empty: every folder is exported.
+const string SKIP_FOLDERS = ""
 
 // false: only the HTML report is exported, without the link map
 const bool EXPORT_LINK_MAP = true
