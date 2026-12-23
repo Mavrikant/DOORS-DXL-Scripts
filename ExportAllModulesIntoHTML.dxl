@@ -19,6 +19,8 @@
 // M. Serdar Karaman       2026-10-01  List bullets are written as a Unicode character.
 // M. Serdar Karaman       2026-12-11  Footer is redesigned as an information bar with badges.
 // M. Serdar Karaman       2026-12-22  The links are exported as an interactive link map, LinkMap.html.
+// M. Serdar Karaman       2026-12-23  An object whose text crashes DOORS is exported as plain text the next time.
+//                                     The folders that are not exported are listed in SKIP_FOLDERS.
 
 #include <utils\openModulesMemoryManagement.inc>
 #include <utils\doctools/itfutil.inc>
@@ -26,7 +28,7 @@
 pragma runLim,0 // disable timeout limit
 pragma encoding, "utf-8"
 
-string ScriptVersion = "1.4"
+string ScriptVersion = "1.5"
 
 // Modules that have a view with this name are exported with it, other modules with their default view
 const string EXPORT_VIEW_NAME = "Export"
@@ -37,6 +39,9 @@ const int FLUSH_SIZE = 65536
 // Pictures larger than this are shown smaller in the table and open enlarged when clicked
 const int IMAGE_MAX_WIDTH  = 600
 const int IMAGE_MAX_HEIGHT = 400
+
+// Folders that are not exported, with everything below them. Full names, separated by semicolons.
+const string SKIP_FOLDERS = "/RNE/System/Standards"
 
 // false: only the HTML report is exported, without the link map
 const bool EXPORT_LINK_MAP = true
@@ -222,6 +227,151 @@ Object cellTable(Object o) {
     return (parent o2)
   else
     return null
+}
+
+/************************************
+  CRASH GUARD
+  htmlText loads the text of an object into a Windows rich text control. Some texts, such as tables copied
+  from a PDF or Word file, crash that control. DXL cannot catch this: DOORS stops the script. So the object
+  that is being exported is written to ExportState.txt before htmlText is called. When the next export finds
+  such an object there, it adds the object to PlainTextObjects.txt and exports it as plain text. After a
+  second crash in the same module, all objects of that module are exported as plain text.
+************************************/
+string crashStatePath = exportRoot "\\ExportState.txt"
+string plainListPath  = exportRoot "\\PlainTextObjects.txt"
+Skip   plainObjects   = createString   // "<full module name>|<absolute number>", or "<full module name>|*"
+Skip   plainModules   = createString   // full names of the modules that have an object in plainObjects
+Stream crashFile      = null
+string crashModName   = ""
+int    crashAbsno     = -1
+bool   crashIsPlain   = false          // the object crashAbsno is exported as plain text
+
+string moduleOfKey(string plainKey)
+// RETURNS : the module name in "<full module name>|<absolute number>", or "" if plainKey is not such a text
+{
+  int i
+  for (i = length(plainKey) - 1; i > 0; i--)
+  {
+    if (plainKey[i] == '|') return plainKey[0:i-1]
+  }
+  return ""
+}
+
+void loadPlainList()
+{
+  if (!fileExists_(plainListPath)) return
+  Stream listFile = read(plainListPath, CP_UTF8)
+  if (null listFile) return
+  while (true)
+  {
+    string listLine = ""
+    listFile >> listLine
+    string listMod = moduleOfKey(listLine)
+    if (listMod != "")
+    {
+      put(plainObjects, listLine, 1)
+      put(plainModules, listMod, 1)
+    }
+    if (end of listFile) break
+  }
+  close listFile
+}
+
+void loadCrashGuard()
+// DESCRIPTION : Reads the list of plain text objects and adds the object at which the previous export crashed
+{
+  loadPlainList()
+  if (!fileExists_(crashStatePath)) return
+
+  // the last line is the object that was being exported, or "-" if there was none
+  string lastLine = ""
+  Stream stateFile = read(crashStatePath, CP_UTF8)
+  if (null stateFile) return
+  while (true)
+  {
+    string stateLine = ""
+    stateFile >> stateLine
+    if (stateLine != "") lastLine = stateLine
+    if (end of stateFile) break
+  }
+  close stateFile
+
+  string crashedMod = moduleOfKey(lastLine)
+  if (crashedMod == "") return
+
+  int found = 0
+  string plainKey = lastLine
+  if (find(plainModules, crashedMod, found)) plainKey = crashedMod "|*"
+  print "NOTE: the previous export stopped at " lastLine "\n"
+  print "NOTE: exported as plain text from now on: " plainKey "\n"
+  print "NOTE: remove the line from " plainListPath " to undo this\n"
+  put(plainObjects, plainKey, 1)
+  put(plainModules, crashedMod, 1)
+
+  Stream listFile = append(plainListPath, CP_UTF8)
+  if (null listFile)
+  {
+    logError("Cannot write " plainListPath)
+    return
+  }
+  listFile << plainKey "\n"
+  close listFile
+}
+
+void startCrashGuard(string fullModName)
+// DESCRIPTION : Called before the objects of a module are exported
+{
+  crashModName = fullModName
+  crashAbsno   = -1
+  crashIsPlain = false
+  crashFile    = write(crashStatePath, CP_UTF8)
+  if (null crashFile) logError("Cannot write " crashStatePath)
+}
+
+void stopCrashGuard()
+// DESCRIPTION : Called after the objects of a module are exported
+{
+  if (null crashFile) return
+  crashFile << "-\n"
+  close crashFile
+  crashFile = null
+}
+
+bool isPlainObject(Object obj)
+// DESCRIPTION : Must be called before every htmlText. Notes the object in ExportState.txt.
+// RETURNS : true if htmlText must not be called for this object
+{
+  int objAbsno = 0
+  if (canRead(obj."Absolute Number")) objAbsno = obj."Absolute Number"
+  if (objAbsno == crashAbsno) return crashIsPlain
+
+  crashAbsno = objAbsno
+  string plainKey = crashModName "|" objAbsno ""
+  if (!null crashFile)
+  {
+    crashFile << plainKey "\n"
+    flush crashFile
+  }
+  int found = 0
+  crashIsPlain = find(plainObjects, plainKey, found)
+  if (!crashIsPlain) crashIsPlain = find(plainObjects, crashModName "|*", found)
+  return crashIsPlain
+}
+
+void plainToHtml(Buffer b, string s)
+// DESCRIPTION : Writes the plain text s to b as HTML
+{
+  setempty b
+  int i
+  for (i = 0; i < length(s); i++)
+  {
+    char c = s[i]
+    if (c == '&')       b += "&amp;"
+    else if (c == '<')  b += "&lt;"
+    else if (c == '>')  b += "&gt;"
+    else if (c == '\n') b += "<br>"
+    else                b += c
+  }
 }
 
 // htmlText writes the bullets of rich text lists as image tags. They are replaced by a Unicode bullet,
@@ -423,7 +573,19 @@ Buffer linkIdent(Object o) {
 bool dumpHeading(Object obj, bool addNumber) {
   setempty tb
   current = module obj
-  if (exists attribute AHeading) htmlText(tb, obj.AHeading, true, false, preURL (NLS_("")), (NLS_("")))
+  if (exists attribute AHeading)
+  {
+    if (isPlainObject(obj))
+    {
+      string plainText = ""
+      if (canRead(obj.AHeading)) plainText = obj.AHeading ""
+      plainToHtml(tb, plainText)
+    }
+    else
+    {
+      htmlText(tb, obj.AHeading, true, false, preURL (NLS_("")), (NLS_("")))
+    }
+  }
   if (length(tb) > 0) 
   {
     (((ob += (NLS_("<H"))) += ((level obj) (NLS_("")))) += (NLS_("> ")))
@@ -465,7 +627,16 @@ bool dumpBody(Object obj) {
     {
         bool hasOle = false
         if (canRead(obj.ALongText)) hasOle = containsOle(obj.ALongText)
-        htmlText(tb, obj.ALongText, true, false, preURL (NLS_("")), (NLS_("")), moduleDir, oleBaseName(obj, (NLS_("Attribute")), ALongText, hasOle))
+        if (isPlainObject(obj))
+        {
+          string plainText = ""
+          if (canRead(obj.ALongText)) plainText = obj.ALongText ""
+          plainToHtml(tb, plainText)
+        }
+        else
+        {
+          htmlText(tb, obj.ALongText, true, false, preURL (NLS_("")), (NLS_("")), moduleDir, oleBaseName(obj, (NLS_("Attribute")), ALongText, hasOle))
+        }
     }
     if (!outlining module obj && (length(tb) >0)) {
         isOutput = true
@@ -527,7 +698,16 @@ bool dumpTableAttributes (Object obj)
             return false
         }
         bool hasOle = containsOle(obj.attributeName)
-        htmlText(tb, obj.attributeName, true, false, preURL (NLS_("")), (NLS_("")), moduleDir, oleBaseName(obj, (NLS_("Attribute")), attributeName, hasOle))
+        if (isPlainObject(obj))
+        {
+          string plainText = ""
+          if (canRead(obj.attributeName)) plainText = obj.attributeName ""
+          plainToHtml(tb, plainText)
+        }
+        else
+        {
+          htmlText(tb, obj.attributeName, true, false, preURL (NLS_("")), (NLS_("")), moduleDir, oleBaseName(obj, (NLS_("Attribute")), attributeName, hasOle))
+        }
     }
 
     if ((length(tb) >0)) 
@@ -965,7 +1145,16 @@ void do_htmltable (Module m) {
         else 
         {
           setempty tb
-          htmlText(tb, obj.AHeading, true, false, (NLS_("")), (NLS_("")))
+          if (isPlainObject(obj))
+          {
+            string plainText = ""
+            if (canRead(obj.AHeading)) plainText = obj.AHeading ""
+            plainToHtml(tb, plainText)
+          }
+          else
+          {
+            htmlText(tb, obj.AHeading, true, false, (NLS_("")), (NLS_("")))
+          }
           bool textDone
 
           ((((((ob += (NLS_("<a name="))) += QT) += (NLS_("X"))) += (probeAttrBuff_(obj, (NLS_("Absolute Number"))))) += QT) += (NLS_("> \n")))
@@ -1004,7 +1193,8 @@ void do_htmltable (Module m) {
         {
           if (canRead(obj.colAttr)) colHasOle = containsOle(obj.colAttr)
         }
-        htmlText(tb, col, obj, true, false, preURL (NLS_("")), (NLS_("")), moduleDir, oleBaseName(obj, (NLS_("Column")), columnIndex (NLS_("")), colHasOle))
+        if (isPlainObject(obj)) plainToHtml(tb, text(col, obj))
+        else htmlText(tb, col, obj, true, false, preURL (NLS_("")), (NLS_("")), moduleDir, oleBaseName(obj, (NLS_("Column")), columnIndex (NLS_("")), colHasOle))
         if (hasDXLCanvas(col))
         {    
           string layoutBaseFilename =  getBaseFilename(obj, (NLS_("Layout")), (NLS_("Column")),columnIndex (NLS_("")))              
@@ -1146,7 +1336,8 @@ bool htmlExportListObject(Object obj) {
         setempty tb      
         
         string oleBaseFileName  = getBaseFilename(obj, (NLS_("OLE")), (NLS_("Column")), columnIndex (NLS_("")))
-        htmlText(tb, col, obj, true, false, preURL (NLS_("")), (NLS_("")), moduleDir, oleBaseFileName)
+        if (isPlainObject(obj)) plainToHtml(tb, text(col, obj))
+        else htmlText(tb, col, obj, true, false, preURL (NLS_("")), (NLS_("")), moduleDir, oleBaseFileName)
         if (!includeEmptyAttributes && length tb == 0) continue
 
         (((ob += (NLS_("\n<i>"))) += (title(col))) += (NLS_(":</i> ")))
@@ -1734,8 +1925,10 @@ void do_export_file(string inModName) {
   if (null expFP) {
     logError("Cannot write " expName)
   } else {
+    startCrashGuard(inModName)
     dumpSingleMod(expMod)
     flushHTML()
+    stopCrashGuard()
     close expFP
   }
 
@@ -1758,6 +1951,14 @@ void do_export_file(string inModName) {
 
 int moduleCount = 0
 
+bool isSkippedFolder(string fullFolderName)
+{
+  string allSkipped = ";" SKIP_FOLDERS ";"
+  int offset = 0
+  int matchLen = 0
+  return findPlainText(allSkipped, ";" fullFolderName ";", offset, matchLen, true)
+}
+
 void collectModules(Folder f, Skip skpModules)
 // DESCRIPTION : Collects the formal modules below f, including those in sub-folders and sub-projects.
 //               No directory is created here: a folder's directory is created when a module in it is exported.
@@ -1773,9 +1974,14 @@ void collectModules(Folder f, Skip skpModules)
     string itemType = type(itm)
     if (itemType == "Folder" || itemType == "Project")
     {
-      if (fullName(itm) != "/RNE/System/Standards")
+      string subFolderName = fullName(itm)
+      if (isSkippedFolder(subFolderName))
       {
-        collectModules(folder(fullName(itm)), skpModules)
+        print "Skipped folder: " subFolderName "\n"
+      }
+      else
+      {
+        collectModules(folder(subFolderName), skpModules)
       }
     }
     else if (itemType == "Formal")
@@ -1807,6 +2013,7 @@ if (exportLinkMap && !makeDirs(exportRoot "\\LinkMap")) {
   exportLinkMap = false
 }
 string exportFolderName = fullName(current Folder)
+loadCrashGuard()
 initNotDisplayedOpenModules()   // modules that are open before the export are not closed by it
 
 if (!isBatch()) {
@@ -1843,6 +2050,7 @@ if (!null progressDB) {
 }
 if (exportLinkMap) finishLinkMap(exportFolderName)
 closeNotDisplayedOpenedModules()
+if (fileExists_(crashStatePath)) deleteFile(crashStatePath)
 delete skpModules
 
 if (exportCancelled) print "Export cancelled by the user\n"
