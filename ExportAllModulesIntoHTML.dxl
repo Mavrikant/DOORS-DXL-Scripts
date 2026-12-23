@@ -4,6 +4,7 @@
   This scipts export all item under the project to a folder as a HTML report.
   It also exports the links of the modules as an interactive link map, DoorsExport\LinkMap.html. The map
   shows which objects a requirement affects and which requirements affect an object.
+  DoorsExport\index.html is the start page: a searchable list of all exported modules. It needs a web server.
 */
 
 //**********************************  History  ******************************
@@ -23,6 +24,7 @@
 //                                     started again. It also stops by itself before DOORS uses too much memory.
 //                                     An object that crashes DOORS twice is exported as plain text.
 //                                     No folder is skipped any more, unless it is listed in SKIP_FOLDERS.
+// M. Serdar Karaman       2026-12-23  A start page with a searchable list of the modules is exported, index.html.
 
 #include <utils\openModulesMemoryManagement.inc>
 #include <utils\doctools/itfutil.inc>
@@ -30,7 +32,7 @@
 pragma runLim,0 // disable timeout limit
 pragma encoding, "utf-8"
 
-string ScriptVersion = "1.6"
+string ScriptVersion = "1.7"
 
 // Modules that have a view with this name are exported with it, other modules with their default view
 const string EXPORT_VIEW_NAME = "Export"
@@ -1833,18 +1835,30 @@ void exportLinkData(Module mod, string fullModName)
 }
 
 void copyViewerFile(string sourceDir, string fileName, string targetDir)
-// DESCRIPTION : Copies a file of the link map viewer. An older copy in the export folder is replaced.
+// DESCRIPTION : Copies a page of the linkmap folder or one of its files. An older copy in the export folder is replaced.
 {
   string viewerFile = sourceDir fileName
   string exportedFile = targetDir fileName
   if (!fileExists_(viewerFile))
   {
-    logError("The link map cannot be shown, this file is missing: " viewerFile)
+    logError("This file of the export pages is missing: " viewerFile)
     return
   }
   if (fileExists_(exportedFile)) deleteFile(exportedFile)
   string err = copyFile(viewerFile, exportedFile)
   if ((!null err) && (err != "")) logError("Cannot copy " viewerFile ": " err)
+}
+
+string getViewerDir()
+// RETURNS : the installed linkmap folder, ends with a backslash
+{
+  // Two statements, see exportRoot
+  string viewerDir = getenv("DOORSHOME")
+  // DOORSHOME can end with a backslash
+  int homeLen = length(viewerDir)
+  if ((homeLen > 0) && (viewerDir[homeLen-1] == '\\')) viewerDir = viewerDir[0:homeLen-2]
+  viewerDir = viewerDir "\\lib\\dxl\\addins\\user\\linkmap\\"
+  return viewerDir
 }
 
 bool viewerCopied = false
@@ -1896,15 +1910,40 @@ void writeLinkMap(string rootName, bool isPartial)
 
   if (viewerCopied) return
   viewerCopied = true
-  // Two statements, see exportRoot
-  string viewerDir = getenv("DOORSHOME")
-  // DOORSHOME can end with a backslash
-  int homeLen = length(viewerDir)
-  if ((homeLen > 0) && (viewerDir[homeLen-1] == '\\')) viewerDir = viewerDir[0:homeLen-2]
-  viewerDir = viewerDir "\\lib\\dxl\\addins\\user\\linkmap\\"
+  string viewerDir = getViewerDir()
   copyViewerFile(viewerDir, "LinkMap.html", exportRoot "\\")
   copyViewerFile(viewerDir, "linkmap.css", mapDir)
   copyViewerFile(viewerDir, "linkmap.js", mapDir)
+}
+
+void writeStartPage()
+// DESCRIPTION : Copies the start page and writes projects.js, the list of the top folders in the export folder.
+//               The folders are read from the disk, so that the projects of earlier exports stay in the list.
+{
+  string projectsPath = exportRoot "\\projects.js"
+  Stream projectsFile = write(projectsPath, CP_UTF8)
+  if (null projectsFile)
+  {
+    logError("Cannot write " projectsPath)
+    return
+  }
+
+  Buffer b = create
+  b = "const PROJECTS = ["
+  string entryName
+  for entryName in directory exportRoot do
+  {
+    if ((entryName == ".") || (entryName == "..") || (entryName == "LinkMap")) continue
+    if (!dirExists(exportRoot "\\" entryName)) continue
+    addJsString(b, entryName, 0)
+    b += ","
+  }
+  b += "];\n"
+  projectsFile << stringOf(b)
+  close projectsFile
+  delete b
+
+  copyViewerFile(getViewerDir(), "index.html", exportRoot "\\")
 }
 
 /************************************
@@ -2242,6 +2281,7 @@ if (exportLinkMap)
     print "and linkmap.css and linkmap.js to " mapDir " from the linkmap folder of the scripts.\n"
   }
 }
+writeStartPage()
 if (fileExists_(crashStatePath)) deleteFile(crashStatePath)
 if (!exportPaused && !exportCancelled && fileExists_(resumePath)) deleteFile(resumePath)
 delete skpModules

@@ -128,7 +128,11 @@ for /L %%i in (1,1,20) do (
 )
 ```
 
-HTML reports can be served using Python's simple HTTP server command: ```python -m http.server 1111```.
+##### Start page
+
+HTML reports can be served using Python's simple HTTP server. Run ```python -m http.server 1111``` in the ```DoorsExport``` folder and open ```http://localhost:1111```. Other computers on the network can open it too, unless ```--bind 127.0.0.1``` is added.
+
+The export writes the start page, ```index.html```: a tree of all exported modules with a search box and a link to the link map. It reads the folders from the server, so it does not work when it is opened from the disk. The names of the top folders are in ```projects.js```, which every export writes again. ```index.html``` is copied from the ```linkmap``` folder of this repo, and an older ```index.html``` in the export folder is replaced.
 
 ##### Link map
 

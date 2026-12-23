@@ -41,7 +41,7 @@ A collection of standalone DXL scripts for IBM Rational DOORS 9.5. Each `.dxl` f
 - `mkdir` and other perms halt the script on failure. Wrap them in `noError()` ... `lastError()` to log the error and continue.
 - Attribute values are coerced to strings with `o."Attr" ""`. Several scripts rely on the author's organization's attribute schema: `Req` (`N`, `D`, empty), `Safety Requirement` (`True`/`False` or `Yes`/`No`), `Safety Related`, `Means of Verification`, and on module names containing `HLR_`, `PIDS` or `ICD`. Keep these names unless asked to change them.
 - Scripts without a selection show a small modal `DB` dialog ("No object is selected!") instead of failing silently; follow the same pattern for selection-based scripts.
-- File outputs go under `%USERPROFILE%`: `.DoorsExport` (temporary baseline exports for `CompareBaselines.dxl`, which launches Beyond Compare 4/5 from its default install path) and `Desktop\DoorsExport` (HTML report, `LinkMap.html` with its `LinkMap` folder, and the CSV files of `FolderStats.dxl` and `ExportTraceMatrix.dxl`). CSV files are written with `write(path, CP_UTF8)` and the separator in the `CSV_SEP` constant (`;`, for Excel on a Turkish Windows).
+- File outputs go under `%USERPROFILE%`: `.DoorsExport` (temporary baseline exports for `CompareBaselines.dxl`, which launches Beyond Compare 4/5 from its default install path) and `Desktop\DoorsExport` (HTML report, start page `index.html` with `projects.js`, `LinkMap.html` with its `LinkMap` folder, and the CSV files of `FolderStats.dxl` and `ExportTraceMatrix.dxl`). CSV files are written with `write(path, CP_UTF8)` and the separator in the `CSV_SEP` constant (`;`, for Excel on a Turkish Windows).
 - A "requirement" is an object whose `Req` is neither `N` nor empty; `D` means derived. The check and report scripts share this definition.
 - A script that opens modules closes them again at the end, except modules that were already open or are displayed in a window. In-links are only visible to a `Link` loop when the source module is loaded; use a `LinkRef` or `ModName_` loop (`for ref in o<-"*"`) to see them all or to load the sources first.
 - Do not name a variable after a DXL function or keyword: `row`, `table`, `cell`, `diff`, `text`, `line`, `before`, `after`, `level`, `name`, `module`, `object`. Such a variable hides the function in its scope (a `Buffer row` makes `row(o)` unusable), so grep `AllCommands.dxl` for a new identifier when in doubt.
@@ -50,6 +50,8 @@ A collection of standalone DXL scripts for IBM Rational DOORS 9.5. Each `.dxl` f
 ## Link map viewer
 
 `linkmap/` holds the viewer (`LinkMap.html`, `linkmap.css`, `linkmap.js`: plain WebGL 2, no libraries, no build). `ExportAllModulesIntoHTML.dxl` copies it to the export folder from `%DOORSHOME%\lib\dxl\addins\user\linkmap` and writes the data as scripts that call `LM.index`, `LM.links` and `LM.texts`, because a page opened with `file://` cannot fetch files. Keep the data format in `exportLinkData` and in the header of `linkmap.js` the same. Unlike the DXL, the viewer can be tested here: write sample data files in that format and open the page in Chromium.
+
+`linkmap/index.html` is the start page of the export. It reads the module list from the folder listings of `python -m http.server`, so it only works over HTTP. `writeStartPage` copies it and writes the names of the top folders to `projects.js`, because the server shows `index.html` instead of the listing of the top folder.
 
 ## DXL reference
 
