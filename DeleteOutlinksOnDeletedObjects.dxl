@@ -1,17 +1,115 @@
-
-// This script deletes outlinks on deleted objects.
+// Delete the out-links of deleted objects and the out-links to deleted objects
 /*
-  This script deletes outlinks on deleted objects.
+  Delete the out-links of deleted objects and the out-links to deleted objects
+
+  It opens the current module in edit mode and deletes:
+    - every out-link of a soft-deleted object
+    - the out-links of the other objects whose target is a soft-deleted object
+  An object below a soft-deleted object counts as deleted too.
+  The linked modules are opened read-only to see if the target is deleted, and closed again. A link
+  whose target cannot be checked is not deleted, it is only listed.
+  In-links are not deleted, because they belong to the module they come from: run the script there.
+  Every deleted link is printed. The module is not saved.
   Author: M. Serdar Karaman
 */
 
 //**********************************  History  ******************************
 // M. Serdar Karaman  2023-02-22  Initial version
+// M. Serdar Karaman  2026-12-28  The links from other objects to deleted objects are deleted too. The deleted links
+//                                are printed, and the deletions are flushed after the loop instead of inside it.
 
 pragma runLim, 0
 
+Skip openedMods = createString   // full name -> module, the modules opened by this script
+
+int fromDeletedCount = 0   // deleted links of deleted objects
+int toDeletedCount   = 0   // deleted links of other objects to deleted objects
+int uncheckedCount   = 0   // links that are kept because their target cannot be checked
+int failedCount      = 0   // links that could not be deleted
+
+bool inDeletedTree(Object obj)
+// RETURNS : true if obj or one of its ancestors is soft-deleted
+{
+  Object anc = obj
+  while (!null anc)
+  {
+    if (isDeleted(anc)) return true
+    anc = parent(anc)
+  }
+  return false
+}
+
+bool openLinkedModule(ModName_ modRef, Module startMod)
+// DESCRIPTION : Opens the module read-only if it is not open. It is remembered, so that it can be closed again.
+// RETURNS : true if the module is open afterwards
+{
+  if (open(modRef)) return true
+
+  string modName = fullName(modRef)
+  Module linkedMod = read(modName, false)
+  current = startMod   // read changes the current module
+  if (null linkedMod) return false
+  put(openedMods, modName, linkedMod)
+  return true
+}
+
+bool deleteLink(Link outLink, string linkText)
+// DESCRIPTION : Marks the link for deletion. It is only removed at flushDeletions.
+{
+  noError()
+  delete(outLink)
+  string delErr = lastError()
+  if (!null delErr)
+  {
+    print "ERROR: Cannot delete " linkText ": " delErr "\n"
+    failedCount++
+    return false
+  }
+  print "deleted " linkText "\n"
+  return true
+}
+
+bool targetIsDeleted(Link outLink, string linkText, Module startMod)
+// RETURNS : true only if the target exists and is soft-deleted
+{
+  ModName_ tgtRef = target(outLink)
+  bool canCheck = !null tgtRef
+  if (canCheck) canCheck = !isDeleted(tgtRef)
+  if (canCheck) canCheck = openLinkedModule(tgtRef, startMod)
+  if (canCheck)
+  {
+    Object tgtObj = target(outLink)
+    if (!null tgtObj) return inDeletedTree(tgtObj)
+  }
+
+  print "NOT CHECKED, the target cannot be opened: " linkText "\n"
+  uncheckedCount++
+  return false
+}
+
+//**************************  Program starts here  ***************************
 Module currMod = current
-Module mod = edit(fullName(currMod), false)
+if (null currMod)
+{
+  print "ERROR: this script must be run from a formal module\n"
+  halt
+}
+
+string currName = fullName(currMod)
+Module mod = edit(currName, false)
+if (null mod)
+{
+  print "ERROR: the module cannot be opened in exclusive edit mode\n"
+  halt
+}
+if (!isEdit(mod))
+{
+  print "ERROR: the module cannot be opened in exclusive edit mode\n"
+  halt
+}
+current = mod
+
+// At the end, only the objects whose links are deleted are shown
 filtering off
 showDeletedObjects(true)
 Filter f1 = hasLinks(linkFilterOutgoing, "*")
@@ -19,17 +117,56 @@ set f1
 filtering on
 
 Object o = null
-for o in mod do 
+for o in entire(mod) do
 {
-    reject o
-    if(isDeleted(o)) 
+  reject o
+  bool srcDeleted = inDeletedTree(o)
+  string srcId = identifier(o)
+  bool isChanged = false
+
+  Link outLink = null
+  for outLink in o->"*" do
+  {
+    int tgtAbsno = targetAbsNo(outLink)
+    string tgtName = target(outLink)
+    string linkText = "link " srcId " -> " tgtName " #" tgtAbsno ""
+
+    if (srcDeleted)
     {
-        accept (o)
-        Link outLink = null // used to get Outlinks
-        for outLink in (o)->"*" do
-        {
-            delete(outLink )
-            flushDeletions
-        }
+      if (deleteLink(outLink, linkText " (from a deleted object)"))
+      {
+        fromDeletedCount++
+        isChanged = true
+      }
     }
+    else if (targetIsDeleted(outLink, linkText, mod))
+    {
+      if (deleteLink(outLink, linkText " (to a deleted object)"))
+      {
+        toDeletedCount++
+        isChanged = true
+      }
+    }
+  }
+  if (isChanged) accept o
 }
+
+// Not inside the loops: they depend on the links that are removed here
+flushDeletions()
+
+Module openedMod
+for openedMod in openedMods do
+{
+  if (!isVisible(openedMod)) close(openedMod, false)
+}
+delete openedMods
+current = mod
+
+int deletedCount = fromDeletedCount + toDeletedCount
+if (deletedCount == 0) filtering off
+refresh mod
+
+print "\n" fromDeletedCount " links from deleted objects and " toDeletedCount " links to deleted objects are deleted\n"
+if (failedCount > 0) print failedCount " links could not be deleted\n"
+if (uncheckedCount > 0) print uncheckedCount " links are kept because their target could not be checked\n"
+if (deletedCount > 0) print "The module is not saved. Save it to keep the change, or close it without saving to undo it.\n"

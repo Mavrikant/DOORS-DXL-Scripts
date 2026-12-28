@@ -13,7 +13,7 @@
     - in-links from a soft-deleted object or from a deleted module
   The modules are opened read-only and closed again by the script. Nothing is modified:
   the links are only listed. DeleteOutlinksOnDeletedObjects.dxl can remove the out-links of the
-  deleted objects.
+  deleted objects and the out-links to deleted objects.
   Author: M. Serdar Karaman
 */
 
