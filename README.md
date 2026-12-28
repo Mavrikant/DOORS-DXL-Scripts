@@ -38,7 +38,7 @@ Every script appears in the **User** menu of a module window. `user.idx` gives e
 | [Export to JSON](#export-to-json) | `ExportToJSON.dxl` | Export module to JSON | |
 | [Export All Modules into HTML](#export-all-modules-into-html) | `ExportAllModulesIntoHTML.dxl` | Export folder to HTML report and link map | |
 | [Copy Links](#copy-links) | `CopyLinks.dxl` | Copy links to another object | |
-| [Delete Outlinks on Deleted Objects](#delete-outlinks-on-deleted-objects) | `DeleteOutlinksOnDeletedObjects.dxl` | Delete out-links of deleted objects | |
+| [Delete Outlinks on Deleted Objects](#delete-outlinks-on-deleted-objects) | `DeleteOutlinksOnDeletedObjects.dxl` | Delete out-links of and to deleted objects | |
 | [Purge Deleted Objects](#purge-deleted-objects) | `PurgeDeletedObjects.dxl` | Purge deleted objects permanently | |
 
 ## Scripts
@@ -262,7 +262,7 @@ LLR_40: deleted object has an out-link to /Project/Folder/HLR_Module #57
 2 broken links in 340 links of 512 objects
 ```
 
-Modules are opened read-only and closed again by the script, so the first run on a module with many links takes a while. In a folder, a broken link between two checked modules is printed under both of them. The links are only listed; [Delete Outlinks on Deleted Objects](#delete-outlinks-on-deleted-objects) can remove the out-links of the deleted objects.
+Modules are opened read-only and closed again by the script, so the first run on a module with many links takes a while. In a folder, a broken link between two checked modules is printed under both of them. The links are only listed; [Delete Outlinks on Deleted Objects](#delete-outlinks-on-deleted-objects) can remove the out-links of the deleted objects and the out-links to deleted objects.
 
 #### Check Safety Related Tag
 
@@ -300,7 +300,16 @@ It copies the outlinks from the source object to the destination object. The fol
 
 #### Delete Outlinks on Deleted Objects
 
-It opens the current module in edit mode and deletes all outlinks of the soft-deleted objects.
+It opens the current module in edit mode and deletes:
+
+- all out-links of the soft-deleted objects,
+- the out-links of the other objects whose target is a soft-deleted object.
+
+An object below a soft-deleted object counts as deleted too. The linked modules are opened read-only to check the targets and closed again. A link whose target cannot be checked (the module is deleted or cannot be opened, or the object does not exist any more) is kept and printed as `NOT CHECKED`.
+
+In-links are not deleted, because they belong to the module they come from. To remove the links from another module to a deleted object of this module, run the script in that other module.
+
+Every deleted link is printed, and only the objects whose links are deleted are shown at the end. The script does not save the module: save it to keep the change, or close it without saving to undo it.
 
 #### Purge Deleted Objects
 

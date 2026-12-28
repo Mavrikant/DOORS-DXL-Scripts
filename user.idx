@@ -22,5 +22,5 @@ ExportToJSON __ Export module to JSON
 ExportAllModulesIntoHTML __ Export folder to HTML report and link map
 ---------------------------
 CopyLinks __ Copy links to another object
-DeleteOutlinksOnDeletedObjects __ Delete out-links of deleted objects
+DeleteOutlinksOnDeletedObjects __ Delete out-links of and to deleted objects
 PurgeDeletedObjects __ Purge deleted objects permanently
